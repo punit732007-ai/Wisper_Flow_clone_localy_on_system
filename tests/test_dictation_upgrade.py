@@ -60,7 +60,7 @@ def test_cuda_retry_bounded():
         cpu.return_value.transcribe.side_effect = RuntimeError("CUDA again")
         with pytest.raises(RuntimeError, match="again"):
             model.transcribe(np.ones(16))
-        cpu.assert_called_once_with("small", device="cpu", compute_type="int8")
+        cpu.assert_called_once_with("small", device="cpu", compute_type="int8", local_files_only=True)
 
 
 def test_whisper_spacing():

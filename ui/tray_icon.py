@@ -22,6 +22,7 @@ class SystemTray:
         on_open_history: Optional[Callable[[], None]] = None,
         on_cycle_mode: Optional[Callable[[], None]] = None,
         on_quit: Optional[Callable[[], None]] = None,
+        on_open_app: Optional[Callable[[], None]] = None,
     ):
         self.on_toggle_hud = on_toggle_hud
         self.on_open_settings = on_open_settings
@@ -29,6 +30,7 @@ class SystemTray:
         self.on_open_history = on_open_history
         self.on_cycle_mode = on_cycle_mode
         self.on_quit = on_quit
+        self.on_open_app = on_open_app
 
         self._icon: Optional[pystray.Icon] = None
         self._thread: Optional[threading.Thread] = None
@@ -55,7 +57,8 @@ class SystemTray:
             return f"Mode: {mode}"
 
         menu = pystray.Menu(
-            pystray.MenuItem("Show/Hide HUD", lambda icon, item: self._safe_call(self.on_toggle_hud), default=True),
+            pystray.MenuItem("Open LocalWhisper", lambda icon, item: self._safe_call(self.on_open_app), default=True),
+            pystray.MenuItem("Show/Hide HUD", lambda icon, item: self._safe_call(self.on_toggle_hud)),
             pystray.MenuItem(_get_mode_label, lambda icon, item: self._safe_call(self.on_cycle_mode)),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("🎨 Themes & Customization...", lambda icon, item: self._safe_call(self.on_open_themes)),

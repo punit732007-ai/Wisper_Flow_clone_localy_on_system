@@ -31,6 +31,7 @@ class HistoryWindow:
     def show(self) -> None:
         """Create or focus the history window."""
         if self.win is not None and self.win.winfo_exists():
+            self._refresh_list()
             self.win.lift()
             self.win.focus_force()
             return

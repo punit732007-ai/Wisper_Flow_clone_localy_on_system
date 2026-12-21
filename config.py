@@ -10,6 +10,7 @@ import json
 import time
 import ctypes
 from pathlib import Path
+from core.key_storage import protect, restore
 from typing import Any, Dict, List, Optional, Tuple
 
 # ─── Directories ──────────────────────────────────────────────────
@@ -24,7 +25,7 @@ SETTINGS_FILE = APP_DIR / "settings.json"
 HISTORY_FILE = APP_DIR / "history.json"
 WARMUP_CACHE_FILE = APP_DIR / "warmup_ok"
 WARMUP_CACHE_MAX_AGE = 24 * 3600  # 24 hours
-APP_VERSION = "3.3.0"
+APP_VERSION = "4.0.0"
 
 # ─── Preload Windows CUDA DLL Paths ──────────────────────────────
 def preload_cuda_dlls():
@@ -204,6 +205,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "mic_device_id": None,             # None = default input device
     "mic_device_name": "Default Microphone",
 
+    "speech_engine": "windows",
+
     # Whisper Settings
     "whisper_model": "medium" if _DEFAULT_DEVICE == "cuda" else "small",
     "whisper_device": _DEFAULT_DEVICE,
@@ -221,7 +224,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
 
     # Active Mode & Refiner
     "current_mode": "smart",
-    "ai_backend": "ollama",            # "ollama", "groq", "openai", "gemini", "custom", "none"
+    "ai_backend": "none",            # "ollama", "groq", "openai", "gemini", "custom", "none"
     
     "translation_target": "en",
     "read_aloud": False,
@@ -286,7 +289,12 @@ class ConfigManager:
                     saved = json.load(f)
                     # Merge with default config to handle new keys gracefully
                     for k, v in saved.items():
-                        if k == "dictation_modes" and isinstance(v, dict):
+                        if k.endswith("_api_key") and v:
+                            try:
+                                self._config[k] = restore(v)
+                            except (OSError, ValueError):
+                                print(f"[Config] Re-enter {k} for this Windows account.")
+                        elif k == "dictation_modes" and isinstance(v, dict):
                             # Merge custom modes with defaults
                             for mode_k, mode_v in v.items():
                                 if isinstance(mode_v, dict):
@@ -315,8 +323,10 @@ class ConfigManager:
     def save(self) -> None:
         """Write current settings to disk."""
         try:
+            saved = {k: protect(v) if k.endswith("_api_key") and v else v
+                     for k, v in self._config.items()}
             with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-                json.dump(self._config, f, indent=2, ensure_ascii=False)
+                json.dump(saved, f, indent=2, ensure_ascii=False)
         except Exception as e:
             print(f"[Config] Error saving settings: {e}")
 

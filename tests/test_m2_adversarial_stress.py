@@ -381,10 +381,10 @@ class TestM2AdversarialStress(unittest.TestCase):
                 # Verify disk save was NOT called during test connection
                 mock_save.assert_not_called()
 
-            # Verify config holds staged values
-            self.assertEqual(config.get("custom_base_url"), "https://staged-adversarial.ai/v1")
-            self.assertEqual(config.get("custom_api_key"), "sk-staged-secret")
-            self.assertEqual(config.get("custom_model"), "staged-llama-3")
+            # Only the test request may use draft credentials before Save & Apply.
+            self.assertEqual(config.get("custom_base_url"), "http://original-url:8000/v1")
+            self.assertEqual(config.get("custom_api_key"), "orig-key")
+            self.assertEqual(config.get("custom_model"), "orig-model")
 
             # Run short mainloop to allow background worker and Tk cross-thread after() to execute
             def _poll_label():

@@ -556,10 +556,10 @@ class TestCustomProviderSettingsUI(unittest.TestCase):
         with patch.object(threading.Thread, "__init__", _track_thread):
             win._test_backend_connection()
 
-        # Config should immediately reflect staged values without auto-saving to disk
-        self.assertEqual(config.get("custom_base_url"), "https://new-staged-url.com/v1")
-        self.assertEqual(config.get("custom_api_key"), "new-staged-key")
-        self.assertEqual(config.get("custom_model"), "new-staged-model")
+        # Only the test request may use draft credentials before Save & Apply.
+        self.assertEqual(config.get("custom_base_url"), "https://old-url.com/v1")
+        self.assertEqual(config.get("custom_api_key"), "old-key")
+        self.assertEqual(config.get("custom_model"), "old-model")
 
         # Run short mainloop to allow background worker and Tk cross-thread after() to execute
         def _poll_label():

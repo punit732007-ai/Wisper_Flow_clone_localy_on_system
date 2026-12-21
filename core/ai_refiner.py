@@ -36,17 +36,18 @@ class AIRefiner:
     def __init__(self):
         self._last_backend_status: Dict[str, Any] = {"ok": False, "msg": "Unchecked"}
 
-    def check_backend_status(self) -> Tuple[bool, str]:
+    def check_backend_status(self, settings=None) -> Tuple[bool, str]:
         """Check availability of the currently configured AI backend."""
-        backend = config.get("ai_backend", "ollama")
+        settings = settings or config
+        backend = settings.get("ai_backend", "none")
 
         if backend == "none":
             self._last_backend_status = {"ok": True, "msg": "Direct Fast Mode (AI Disabled)"}
             return True, "Direct Fast Mode (AI Disabled)"
 
         if backend == "ollama":
-            url = config.get("ollama_base_url", "http://localhost:11434")
-            target_model = config.get("ollama_model", "qwen3:8b")
+            url = settings.get("ollama_base_url", "http://localhost:11434")
+            target_model = settings.get("ollama_model", "qwen3:8b")
             try:
                 resp = requests.get(f"{url}/api/tags", timeout=3)
                 if resp.status_code == 200:
@@ -73,7 +74,7 @@ class AIRefiner:
                 return False, msg
 
         elif backend == "groq":
-            api_key = config.get("groq_api_key", "").strip()
+            api_key = settings.get("groq_api_key", "").strip()
             if not api_key:
                 msg = "Groq API key not set"
                 self._last_backend_status = {"ok": False, "msg": msg}
@@ -83,7 +84,7 @@ class AIRefiner:
             return True, msg
 
         elif backend in ("openai", "gemini"):
-            key = config.get(f"{backend}_api_key", "").strip()
+            key = settings.get(f"{backend}_api_key", "").strip()
             if not key:
                 msg = f"{backend.title()} API key not set"
                 self._last_backend_status = {"ok": False, "msg": msg}
@@ -93,19 +94,19 @@ class AIRefiner:
             return True, msg
 
         elif backend in ("custom", "other"):
-            base_url = (config.get("custom_base_url") or "").strip()
+            base_url = (settings.get("custom_base_url") or "").strip()
             if not base_url:
                 msg = "Custom API Base URL not set"
                 self._last_backend_status = {"ok": False, "msg": msg}
                 return False, msg
 
-            model = (config.get("custom_model") or "").strip()
+            model = (settings.get("custom_model") or "").strip()
             if not model:
                 msg = "Custom Model name not set"
                 self._last_backend_status = {"ok": False, "msg": msg}
                 return False, msg
 
-            api_key = (config.get("custom_api_key") or "").strip()
+            api_key = (settings.get("custom_api_key") or "").strip()
             headers = {}
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"

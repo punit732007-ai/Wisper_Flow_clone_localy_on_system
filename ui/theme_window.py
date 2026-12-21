@@ -19,7 +19,9 @@ except ImportError:
 
 from config import config, APP_DIR
 from ui.theme_engine import theme_manager, BUILTIN_THEMES
-from ui.theme_applicator import theme_applicator
+from ui.theme_applicator import theme_applicator, _build_hud_states
+from ui.materials import surface
+from ui.floating_hud import HUD_LAYOUTS
 
 WALLPAPERS_DIR = APP_DIR / "wallpapers"
 WALLPAPERS_DIR.mkdir(parents=True, exist_ok=True)
@@ -301,22 +303,24 @@ class ThemeWindow:
         )
         cat_badge.pack(side="right")
 
-        # Color Palette Swatches Preview (5 distinct colored rectangles)
-        swatch_frame = tk.Frame(card, bg=card_bg, height=22)
-        swatch_frame.pack(fill="x", pady=(4, 6))
-
-        palette = [
-            ("BG", th.get("bg_primary", "#000000")),
-            ("Panel", th.get("bg_secondary", "#222222")),
-            ("Accent", th.get("accent", "#89b4fa")),
-            ("Text", th.get("fg_primary", "#ffffff")),
-            ("Status", th.get("success", "#52b788")),
-            ("Alert", th.get("error", "#ff5555")),
-        ]
-
-        for _, color_hex in palette:
-            color_box = tk.Frame(swatch_frame, bg=color_hex, width=28, height=18, highlightbackground=app_th["border"], highlightthickness=1)
-            color_box.pack(side="left", padx=2, fill="y", expand=True)
+        # Render the same surface as the live HUD, at a consistent scale.
+        cfg = HUD_LAYOUTS["compact_pill"]
+        state = _build_hud_states(th)["ready"]
+        preview = tk.Canvas(card, width=cfg["width"], height=cfg["height"],
+                            highlightthickness=0, bg=card_bg)
+        preview.pack(pady=(7, 6))
+        preview.photo = ImageTk.PhotoImage(surface(key, th, cfg, state), master=preview)
+        preview.create_image(0, 0, image=preview.photo, anchor="nw")
+        preview.create_oval(14, 20, 22, 28, fill=state["dot_color"], outline="")
+        for index, height in enumerate((4, 8, 12, 7, 4)):
+            x = 35 + index*9
+            preview.create_line(x, 24-height, x, 24+height, width=5,
+                                fill=state["dot_color"], capstyle="round")
+        preview.create_text(148, 24, text="Smart", font=(th["font_family"], 9, "bold"),
+                            fill=th["hud_badge_fg"])
+        for x, icon in ((224, "⚙"), (248, "◷")):
+            preview.create_text(x, 24, text=icon, font=("Segoe UI Symbol", 12),
+                                fill=th["fg_secondary"])
 
         # Description
         desc_lbl = tk.Label(

@@ -1,25 +1,36 @@
-<div align="center">
-  <h1>🎙️ LocalWhisper Pro v3.3</h1>
-  <p><b>Next-Gen Local AI Speech-to-Text with 35+ Aesthetic Themes, Custom Palette Studio, Dynamic Layouts & Wallpaper Integration.</b></p>
-  <p>
-    <img src="https://img.shields.io/badge/Themes-35%2B%20Aesthetic%20Styles-ff007f?style=for-the-badge" alt="35+ Themes" />
-    <img src="https://img.shields.io/badge/Whisper-GPU%20float16%20%2F%20CPU-89b4fa?style=for-the-badge" alt="Whisper Engine" />
-    <img src="https://img.shields.io/badge/AI%20Refiners-Ollama%20%7C%20Groq%20%7C%20OpenAI%20%7C%20Gemini-52b788?style=for-the-badge" alt="AI Providers" />
-    <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11-00b4d8?style=for-the-badge" alt="Windows" />
-  </p>
-</div>
+# LocalWhisper 4.0 for Windows
 
----
+[Download the Windows x64 installer](https://github.com/punit732007-ai/Wisper_Flow_clone_localy_on_system/releases/latest/download/LocalWhisper-4.0.0-Windows-x64.exe) · [Release notes and SHA-256](https://github.com/punit732007-ai/Wisper_Flow_clone_localy_on_system/releases/latest)
 
-## 📖 Overview
+Run the installer and launch **LocalWhisper** from the Start menu. The installer includes the CPU runtimes and three model files. No Python installation, account, API key or Ollama is required for local dictation.
 
-**LocalWhisper Pro** is an ultra-fast desktop speech-to-text dictation suite for Windows. It runs quietly in your background, hovering a glassmorphic floating HUD on screen with live audio visualizer feedback.
+### First launch
 
-Capture your voice anywhere with a single hotkey (default: `Ctrl + Space`), transcribe with **faster-whisper** (NVIDIA CUDA float16 GPU acceleration or CPU int8), and automatically clean, format, or translate your speech using local or cloud AI (Ollama, Groq, OpenAI, Gemini) directly into the active cursor position.
+- **Parakeet TDT 0.6B v2** is intended for English. This is the same Q5_K_M checkpoint used by [Utter for Windows 0.1.3](https://github.com/Stroiko/utter).
+- **Whisper Small** supports Hindi, English and other languages. Try this first for Hinglish. Auto-detection and exact spelling can vary with the audio.
+- **Windows Speech** uses an installed desktop speech language.
+- **Smart formatting** optionally runs Utter Cleanup v2, a Qwen3 0.6B fine-tune, locally in Smart mode. It can change wording. Use Direct mode to skip editing.
 
-Now featuring an **interactive Theme Studio with 35+ handcrafted aesthetic styles**, real-time custom palette creator, multiple HUD layout presets, and custom wallpaper support!
+Click the microphone or press **F8**, speak, then click again to stop. Read and correct the transcript, copy it or save a text file. Open a text or audio file to work without a microphone. For typing in another app, choose **Mini mode**, click the destination, then use the configured hotkey. Closing the main window keeps the app in mini mode by default. Quit from the tray menu. The **Models** and **Settings → Speech** controls let you change engines later.
 
----
+**Dictionary** replaces phrases, **Snippets** expands shortcuts and **Style** controls capitalization and punctuation for Smart dictation. Insights uses your local history. Settings, history and custom words are saved in your Windows profile. The History window can clear saved text. The installer does not include personal data, settings or credentials.
+
+### Engines
+
+| Speech mode | Setup | Where audio goes |
+| --- | --- | --- |
+| Parakeet | Included with the installer. | This PC |
+| Windows | Uses the installed Windows desktop recognizer. No separate speech model or Ollama required. | This PC |
+| Whisper | Pick a model, click **Download** if needed, then **Save & Apply**. Cached models run offline. | This PC |
+| Online | Choose Groq or OpenAI and supply your own speech API key. A cloud symbol appears on the HUD. | The selected provider |
+
+Online speech sends one WAV per recording, up to 25 MB. Provider usage charges and account limits apply. Keys can also come from GROQ_API_KEY or OPENAI_API_KEY. Saved keys use Windows account protection. Keep settings private and re-enter keys if you change Windows accounts.
+
+**AI Refiners** control text processing separately. Keep this set to **None** for fully offline Windows or Whisper dictation. Windows Smart mode adds basic punctuation and capitalization. For automatic translation or advanced writing modes, configure a text provider separately. Online transcription alone does not translate.
+
+For source builds, Windows Speech is available with requirements-windows.txt. Downloadable model files are excluded from Git. See the Windows build instructions below.
+
+Liquid Glass uses a translucent rounded window with highlights that follow the pointer. Glassmorphism has a grainier finish. Open **Themes & Customization** to preview the HUD finishes.
 
 ## Translation and spoken playback
 
@@ -27,9 +38,9 @@ Now featuring an **interactive Theme Studio with 35+ handcrafted aesthetic style
 
 | Task | How to use it |
 | --- | --- |
-| Dictate quickly | Choose Direct for Whisper output without an AI request. Hold Ctrl + Space and release to finish. |
+| Dictate quickly | Choose Direct for raw output. In push-to-talk mode hold Ctrl + Space and release to finish. |
 | Record through pauses | In Microphone choose Toggle for manual stopping. VAD stops after speech followed by silence. |
-| Translate speech | Choose a provider in **AI Refiners**. In **Mode Prompts**, choose one of 20 output languages and save. Cycle the HUD mode to Translate. The badge shows the target code. |
+| Translate speech | Choose a provider in **AI Refiners**. In **Mode Prompts**, choose one of 23 output languages and save. Cycle the HUD mode to Translate. The badge shows the target code. |
 | Read every result | Enable **Read results aloud** under **Mode Prompts**. Playback defaults to off. Press Escape or start a new recording to stop. |
 | Replay or translate a past entry | Open **History** and select a transcript. Use **Read aloud** or **Stop**. For a translated preview, select **Re-refine with Mode → translate** and copy the result to keep it. |
 
@@ -205,7 +216,7 @@ The excluded file is a legacy runner that imports tests already collected direct
 
 - `main.py` queues recording controls on the HUD thread. `core/pipeline.py` runs transcription and refinement independently of Windows UI and paste actions. History stores the original, result and language codes before paste.
 - `core/speech.py` sends text to the Windows synthesizer over standard input. No remote speech service is required.
-- Whisper processes audio locally. Remote AI providers receive transcript text. Local history stores up to 500 entries in the .localwhisper folder under your Windows profile. Use **Clear All** in History to remove them.
+- Windows and Whisper process audio locally. Online speech providers receive audio. Remote AI refiners receive transcript text. Local history stores up to 500 entries in the .localwhisper folder under your Windows profile. Use **Clear All** in History to remove them.
 - Clipboard mode temporarily copies results and attempts to restore previous text. Windows clipboard history may retain them. Non-text clipboard formats are not restored.
 
 ---
@@ -213,3 +224,17 @@ The excluded file is a legacy runner that imports tests already collected direct
 ## 📄 License & Credits
 
 Distributed under the MIT License. Built with love for privacy-conscious developers and power users.
+
+
+## Build the Windows installer
+
+Use Windows x64, Python 3.12, a clean virtual environment and Inno Setup 6. Run from the repository root.
+
+~~~powershell
+python -m pip install -r packaging/requirements-build.txt
+python -m PyInstaller --noconfirm LocalWhisper.spec
+python packaging/stage.py
+ISCC.exe packaging/LocalWhisper.iss
+~~~
+
+The staging step verifies the public weight files and llama.cpp archive by SHA-256. The manual Windows workflow checks the frozen app with --self-test before creating a draft release. For model and runtime attribution see [third-party notices](packaging/NOTICE.txt).

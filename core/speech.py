@@ -11,7 +11,7 @@ Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 try {
     $voice = $synth.GetInstalledVoices() | Where-Object {
-        $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq $request.language
+        $_.Enabled -and $_.VoiceInfo.Culture.TwoLetterISOLanguageName -eq ($request.language -split "-")[0]
     } | Select-Object -First 1
     if ($voice) { $synth.SelectVoice($voice.VoiceInfo.Name) }
     if ($request.wav) { $synth.SetOutputToWaveFile($request.wav) }
@@ -24,6 +24,11 @@ class Speaker:
     def __init__(self):
         self._lock = threading.RLock()
         self._process = None
+
+    @property
+    def playing(self):
+        with self._lock:
+            return self._process is not None and self._process.poll() is None
 
     def stop(self):
         with self._lock:

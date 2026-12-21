@@ -1,0 +1,8 @@
+-r ../requirements-windows.txt
+faster-whisper==1.2.1
+av==16.1.0
+ctranslate2==4.9.4
+onnxruntime==1.32.0
+transcribe-cpp==0.6.0
+transcribe-cpp-native==0.6.0
+pyinstaller==6.22.3

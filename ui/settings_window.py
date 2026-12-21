@@ -13,6 +13,7 @@ from typing import Callable, Optional, List, Dict, Any, Tuple
 
 from config import config, DEFAULT_DICTATION_MODES
 from core.audio_engine import AudioEngine
+from core.online_dictation import PROVIDERS, provider_key
 from core.ai_refiner import ai_refiner
 from core.languages import LANGUAGES
 from ui.theme_engine import theme_manager
@@ -26,7 +27,7 @@ WHISPER_MODEL_OPTIONS: List[Tuple[str, str]] = [
     ("base", "base (74M) — Fast"),
     ("small", "small (244M) — Balanced"),
     ("medium", "medium (769M) — Accurate"),
-    ("large-v3", "large-v3 (1.5GB) — Best Quality"),
+    ("large-v3", "large-v3 (1.5B parameters) — Best Quality"),
     ("distil-large-v3", "distil-large-v3 (756M) — Fast+Quality"),
 ]
 
@@ -75,7 +76,7 @@ class SettingsWindow:
 
         self.win = tk.Toplevel(self.parent)
         self.win.title("LocalWhisper Pro — Settings")
-        self.win.geometry("680x560")
+        self.win.geometry("760x650")
         self.win.minsize(600, 500)
         self.win.configure(bg=theme["bg_primary"])
 
@@ -120,7 +121,7 @@ class SettingsWindow:
         )
 
         # Tab Notebook
-        notebook = ttk.Notebook(self.win)
+        self.notebook = notebook = ttk.Notebook(self.win)
         notebook.pack(fill="both", expand=True, padx=12, pady=(12, 6))
 
         # Build Tabs
@@ -383,12 +384,86 @@ class SettingsWindow:
 
     def _build_whisper_tab(self, notebook: ttk.Notebook) -> None:
         frame = ttk.Frame(notebook)
-        notebook.add(frame, text="⚡ Whisper Model")
+        notebook.add(frame, text="Speech")
 
         theme = theme_manager.current_theme
         content = tk.Frame(frame, bg=theme["bg_primary"], padx=16, pady=16)
         content.pack(fill="both", expand=True)
 
+        ttk.Label(content, text="Speech recognition", style="Header.TLabel").pack(anchor="w")
+        active = config.get("speech_engine", "windows")
+        self.engine_var = tk.StringVar(value="online" if active in PROVIDERS else active)
+        choices = tk.Frame(content, bg=theme["bg_primary"])
+        choices.pack(fill="x", pady=(4, 10))
+        options = tk.Frame(content, bg=theme["bg_primary"])
+        note = tk.Label(content, bg=theme["bg_secondary"], fg=theme["fg_primary"],
+                        justify="left", anchor="w", padx=16, pady=14, wraplength=530,
+                        text="Uses the speech language installed in Windows. Audio stays on this PC."
+                             "\n\nChoose None under AI Refiners to skip AI services. Smart mode "
+                             "will still capitalize sentences and add punctuation.\n\n"
+                             "For multilingual input, choose Whisper. The first use of an uncached "
+                             "Whisper model requires a download.")
+
+        online = tk.Frame(content, bg=theme["bg_secondary"], padx=16, pady=12)
+        self.provider_var = tk.StringVar(value=active if active in PROVIDERS else "groq")
+        self.speech_keys = {}
+        self.speech_models = {}
+        panels = {}
+        selector = tk.Frame(online, bg=theme["bg_secondary"])
+        selector.pack(fill="x")
+
+        def change_provider():
+            for panel in panels.values():
+                panel.pack_forget()
+            panels[self.provider_var.get()].pack(fill="x")
+
+        for provider, (label, _, models) in PROVIDERS.items():
+            tk.Radiobutton(selector, text=label, variable=self.provider_var, value=provider,
+                           command=change_provider, bg=theme["bg_secondary"], fg=theme["fg_primary"],
+                           selectcolor=theme["bg_tertiary"]).pack(side="left", padx=(0, 12))
+            panel = panels[provider] = tk.Frame(online, bg=theme["bg_secondary"])
+            secret = self.speech_keys[provider] = tk.StringVar(value=config.get(provider + "_speech_api_key", ""))
+            model = self.speech_models[provider] = tk.StringVar(value=config.get(provider + "_speech_model", models[0]))
+            tk.Label(panel, text=f"{label} speech API key", bg=theme["bg_secondary"],
+                     fg=theme["fg_primary"]).pack(anchor="w", pady=(10, 3))
+            tk.Entry(panel, textvariable=secret, show="•", relief="flat", insertbackground=theme["fg_primary"],
+                     bg=theme["bg_tertiary"], fg=theme["fg_primary"]).pack(fill="x", ipady=5)
+            ttk.Combobox(panel, textvariable=model, values=models,
+                         state="readonly", width=32).pack(anchor="w", pady=9)
+            tk.Label(panel, text=f"Recordings go to {label} for transcription. Your account pays "
+                     "for usage at the provider’s rates. Keys are protected by your Windows account. "
+                     "AI Refiners are configured separately and may incur additional charges.",
+                     wraplength=500, justify="left", bg=theme["bg_secondary"],
+                     fg=theme["fg_secondary"]).pack(anchor="w", pady=4)
+        change_provider()
+
+        parakeet = tk.Label(content, text="Parakeet TDT 0.6B v2  ·  English\n\n"
+                            "Included in the desktop installer. Runs locally without a key. "
+                            "For Hindi or mixed languages choose Whisper → small → Auto-detect.",
+                            bg=theme["bg_secondary"], fg=theme["fg_primary"], justify="left",
+                            wraplength=520, padx=16, pady=18)
+
+        def show_options():
+            options.pack_forget()
+            note.pack_forget()
+            online.pack_forget()
+            parakeet.pack_forget()
+            if self.engine_var.get() == "parakeet":
+                parakeet.pack(fill="x")
+            elif self.engine_var.get() == "online":
+                online.pack(fill="x")
+            elif self.engine_var.get() == "windows":
+                note.pack(fill="x")
+            else:
+                options.pack(fill="both", expand=True)
+
+        for value, label in (("parakeet", "Parakeet · English"), ("windows", "Windows"),
+                             ("whisper", "Whisper · Offline"), ("online", "Online · Your API key")):
+            tk.Radiobutton(choices, text=label, value=value, variable=self.engine_var,
+                           command=show_options, bg=theme["bg_primary"], fg=theme["fg_primary"],
+                           selectcolor=theme["bg_tertiary"]).pack(side="left", padx=(0, 12))
+        show_options()
+        content = options
         # Model Selector
         ttk.Label(content, text="Whisper Model (Size & Speed)", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
         model_labels = [label for _, label in WHISPER_MODEL_OPTIONS]
@@ -397,26 +472,15 @@ class SettingsWindow:
 
         self.model_var = tk.StringVar(value=initial_model_label)
         model_combo = ttk.Combobox(content, textvariable=self.model_var, values=model_labels, state="readonly", width=42)
-        model_combo.pack(anchor="w", pady=(0, 8))
-
-        # Hardware Recommendation Box
-        note_frame = tk.Frame(content, bg=theme["bg_secondary"], padx=10, pady=8)
-        note_frame.pack(fill="x", pady=(0, 12))
-
-        note_text = (
-            "💡 Hardware Recommendation:\n"
-            "• GPU (CUDA float16): Recommended for 'medium', 'large-v3', and 'distil-large-v3' (requires 4GB–8GB VRAM).\n"
-            "• CPU (int8): Best paired with 'tiny', 'base', or 'small' for low latency and zero stutter."
-        )
-        tk.Label(
-            note_frame,
-            text=note_text,
-            bg=theme["bg_secondary"],
-            fg=theme["fg_secondary"],
-            font=(theme.get("font_family", "Segoe UI"), 8),
-            justify="left",
-            anchor="w",
-        ).pack(fill="x")
+        model_combo.pack(anchor="w", pady=(0, 4))
+        download_row = tk.Frame(content, bg=theme["bg_primary"])
+        download_row.pack(fill="x", pady=(0, 6))
+        self.download_btn = ttk.Button(download_row, text="Download", command=self._download_model)
+        self.download_btn.pack(side="left")
+        self.download_status = ttk.Label(download_row, text="")
+        self.download_status.pack(side="left", padx=8)
+        model_combo.bind("<<ComboboxSelected>>", self._update_download_status)
+        self._update_download_status()
 
         # Device & Compute
         ttk.Label(content, text="Acceleration Device", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
@@ -454,6 +518,71 @@ class SettingsWindow:
         self.init_prompt_txt.pack(fill="x", pady=(0, 4))
         self.init_prompt_txt.insert("1.0", config.get("whisper_initial_prompt", ""))
 
+    def _selected_model(self):
+        return self.model_var.get().split()[0]
+
+    def _update_download_status(self, event=None):
+        model = self._selected_model()
+        active = getattr(self, "_downloading", None)
+        if active:
+            self.download_status.config(text=f"Downloading {active}…")
+            self.download_btn.config(state="disabled")
+            return
+        try:
+            from core.transcriber import _find_cached_models
+            ready = model in _find_cached_models()
+        except ImportError:
+            self.download_status.config(text="Install requirements.txt to use Whisper.")
+            self.download_btn.config(state="disabled")
+            return
+        self.download_status.config(text="Available offline" if ready else "Download once from Hugging Face")
+        self.download_btn.config(state="disabled" if ready else "normal")
+
+    def _download_model(self):
+        model = self._selected_model()
+        self._downloading = model
+        self._update_download_status()
+
+        def complete(ok):
+            self._downloading = None
+            if self.win and self.win.winfo_exists():
+                self._update_download_status()
+                if not ok:
+                    self.download_status.config(text="Download failed. Check network and disk space.")
+
+        def worker():
+            try:
+                from faster_whisper.utils import download_model
+                download_model(model)
+            except Exception:
+                self.parent.after(0, complete, False)
+            else:
+                self.parent.after(0, complete, True)
+
+        threading.Thread(target=worker, daemon=True, name="whisper-download").start()
+
+    def _validate_speech(self):
+        engine = self.engine_var.get()
+        if engine == "whisper":
+            try:
+                from core.transcriber import _find_cached_models
+                if self._selected_model() not in _find_cached_models():
+                    messagebox.showwarning("Whisper", "Download the selected model in Speech first.")
+                    return False
+            except ImportError:
+                messagebox.showwarning("Whisper", "Install requirements.txt to use Whisper.")
+                return False
+        if engine == "online":
+            provider = self.provider_var.get()
+            name = PROVIDERS[provider][0]
+            if not provider_key(provider, self.speech_keys[provider].get()):
+                messagebox.showwarning("Online speech", f"Enter a {name} speech API key in Speech.")
+                return False
+            if config.get("speech_engine") != provider:
+                return messagebox.askyesno("Enable online speech?",
+                    f"Future recordings will go to {name}. You pay your provider for usage. Continue?")
+        return True
+
     # ── Tab 3: AI Refiner & Providers ─────────────────────────────
 
     def _build_ai_tab(self, notebook: ttk.Notebook) -> None:
@@ -473,7 +602,7 @@ class SettingsWindow:
             ("openai", "OpenAI / OpenRouter API"),
             ("gemini", "Google Gemini API"),
             ("custom", "Other / Custom (OpenAI-Compatible API)"),
-            ("none", "None (Direct Fast Whisper Paste)"),
+            ("none", "None · Local dictation without Ollama"),
         ]
         for val, label in backends:
             tk.Radiobutton(
@@ -618,6 +747,11 @@ class SettingsWindow:
             font=(theme.get("font_family", "Segoe UI"), 9),
         ).pack(anchor="w", pady=2)
 
+        self.tray_var = tk.BooleanVar(value=config.get("close_to_tray", True))
+        tk.Checkbutton(content, text="Keep running in mini mode when I close the window",
+                       variable=self.tray_var, bg=theme["bg_primary"], fg=theme["fg_primary"],
+                       selectcolor=theme["bg_tertiary"]).pack(anchor="w", pady=2)
+
     # ── Actions & Helpers ─────────────────────────────────────────
 
     def _get_selected_device(self) -> Tuple[Optional[int], str]:
@@ -692,24 +826,21 @@ class SettingsWindow:
     def _test_backend_connection(self) -> None:
         self.backend_status_lbl.config(text="Checking backend...", fg="#ffb703")
 
-        # Stage in-memory UI values into config before checking
-        if hasattr(self, "ai_backend_var"):
-            config.set("ai_backend", self.ai_backend_var.get(), auto_save=False)
-        if hasattr(self, "ollama_model_var"):
-            config.set("ollama_model", self.ollama_model_var.get().strip(), auto_save=False)
-        if hasattr(self, "groq_key_var"):
-            config.set("groq_api_key", self.groq_key_var.get().strip(), auto_save=False)
-        if hasattr(self, "openai_key_var"):
-            config.set("openai_api_key", self.openai_key_var.get().strip(), auto_save=False)
-        if hasattr(self, "custom_base_url_var"):
-            config.set("custom_base_url", self.custom_base_url_var.get().strip(), auto_save=False)
-        if hasattr(self, "custom_key_var"):
-            config.set("custom_api_key", self.custom_key_var.get().strip(), auto_save=False)
-        if hasattr(self, "custom_model_var"):
-            config.set("custom_model", self.custom_model_var.get().strip(), auto_save=False)
+        # Test draft values without changing where live dictation is sent.
+        settings = {
+            "ai_backend": self.ai_backend_var.get(),
+            "ollama_model": self.ollama_model_var.get().strip(),
+            "ollama_base_url": config.get("ollama_base_url"),
+            "groq_api_key": self.groq_key_var.get().strip(),
+            "openai_api_key": self.openai_key_var.get().strip(),
+            "gemini_api_key": config.get("gemini_api_key"),
+            "custom_base_url": self.custom_base_url_var.get().strip(),
+            "custom_api_key": self.custom_key_var.get().strip(),
+            "custom_model": self.custom_model_var.get().strip(),
+        }
 
         def _worker():
-            ok, msg = ai_refiner.check_backend_status()
+            ok, msg = ai_refiner.check_backend_status(settings)
             color = "#52b788" if ok else "#ff5555"
             if self.win and self.win.winfo_exists():
                 self.win.after(0, lambda: self.backend_status_lbl.config(text=f"Status: {msg}", fg=color))
@@ -717,6 +848,16 @@ class SettingsWindow:
         threading.Thread(target=_worker, daemon=True).start()
 
     def _save_all(self) -> None:
+        if hasattr(self, "engine_var") and not self._validate_speech():
+            return
+        backend = self.ai_backend_var.get()
+        if hasattr(self, "engine_var") and backend not in ("none", "ollama") and (
+                backend != config.get("ai_backend") or
+                (self.engine_var.get() != "online" and config.get("speech_engine") in PROVIDERS)):
+            if not messagebox.askyesno("Online text refinement",
+                    f"AI Refiners will send transcript text to {backend} for processing. "
+                    "For offline use, choose None under AI Refiners. Continue?"):
+                return
         # Appearance & Themes
         if hasattr(self, "theme_picker_var") and self._theme_label_to_key:
             sel_lbl = self.theme_picker_var.get()
@@ -743,6 +884,12 @@ class SettingsWindow:
         config.set("recording_mode", self.rec_mode_var.get())
 
         # Whisper Settings
+        if hasattr(self, "engine_var"):
+            engine = self.engine_var.get()
+            for provider in PROVIDERS:
+                config.set(provider + "_speech_api_key", self.speech_keys[provider].get().strip(), auto_save=False)
+                config.set(provider + "_speech_model", self.speech_models[provider].get(), auto_save=False)
+            config.set("speech_engine", self.provider_var.get() if engine == "online" else engine)
         raw_model_val = self.model_var.get().strip()
         saved_model_id = MODEL_LABEL_TO_ID.get(raw_model_val, raw_model_val.split(" ")[0].strip())
         config.set("whisper_model", saved_model_id)
@@ -782,6 +929,8 @@ class SettingsWindow:
             config.set("dictation_modes", modes)
 
         # Hotkeys & Preferences
+        if hasattr(self, "tray_var"):
+            config.set("close_to_tray", self.tray_var.get())
         config.set("hotkey", self.hotkey_var.get().strip().lower())
         config.set("sound_effects", self.sound_var.get())
         config.set("add_trailing_space", self.space_var.get())

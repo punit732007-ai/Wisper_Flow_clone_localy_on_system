@@ -1,0 +1,21 @@
+LocalWhisper Desktop credits
+
+Parakeet TDT 0.6B v2 by NVIDIA, converted by transcribe.cpp (Q5_K_M).
+The GGUF file is redistributed unchanged under Creative Commons Attribution 4.0.
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf
+https://creativecommons.org/licenses/by/4.0/
+
+Utter Cleanup v2 by Stroiko, a Qwen3-0.6B fine-tune, Apache 2.0.
+https://github.com/Stroiko/utter/releases/tag/cleanup-model-v2
+The matching formatting prompt is from the MIT-licensed Utter project.
+https://github.com/Stroiko/utter
+https://huggingface.co/Qwen/Qwen3-0.6B
+
+Whisper small by OpenAI, CTranslate2 conversion by SYSTRAN, MIT.
+https://huggingface.co/Systran/faster-whisper-small
+
+Runtimes include llama.cpp and transcribe.cpp (MIT).
+https://github.com/ggml-org/llama.cpp
+https://github.com/handy-computer/transcribe.cpp
+See accompanying third-party licenses. No endorsement is implied.

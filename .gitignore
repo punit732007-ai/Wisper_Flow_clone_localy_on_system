@@ -41,3 +41,20 @@ Thumbs.db
 
 # Agent & temporary scratch
 .agents/
+
+# Local dictation data and test recordings
+.localwhisper/
+AppData/
+*.wav
+*.mp3
+*.flac
+*.m4a
+*.pem
+.env.*
+
+# Model weights and CPU runtimes are release assets only
+/models/
+/llama/
+*.gguf
+*.dll
+*.exe

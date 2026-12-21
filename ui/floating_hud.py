@@ -13,6 +13,8 @@ import tkinter as tk
 from typing import Callable, Optional, Tuple, Dict, Any
 import ctypes
 
+from PIL import ImageTk
+from ui.materials import GLASS, surface, window_shape
 from config import config
 from ui.visualizer_widget import AudioVisualizerWidget
 from ui.theme_engine import theme_manager
@@ -257,6 +259,12 @@ class FloatingHUD:
             capstyle="round",
         )
 
+        self._surface_id = self.canvas.create_image(0, 0, anchor="nw")
+        self._material = None
+        self._shape = None
+        self.canvas.itemconfigure(self.pill_bg_id, state="hidden")
+        self.canvas.itemconfigure(self.pill_specular_id, state="hidden")
+
         # Status Dot
         dot_x, dot_y = layout_cfg["dot_x"], self._height // 2
         dot_r = 4
@@ -288,6 +296,7 @@ class FloatingHUD:
             width=1,
             tags="mode_button",
         )
+        self.canvas.itemconfigure(self.badge_bg_id, state="hidden")
         mode_info = config.current_mode_info
         badge_text = mode_info.get("badge", "✍️ Smart")
         self.badge_txt_id = self.canvas.create_text(
@@ -357,6 +366,8 @@ class FloatingHUD:
         self.canvas.bind("<B1-Motion>", self._on_motion)
         self.canvas.bind("<ButtonRelease-1>", self._on_release)
         self.canvas.bind("<Button-3>", self._on_right_click)
+        self.canvas.bind("<Motion>", self._reflect_pointer)
+        self.canvas.bind("<Leave>", lambda _: self.canvas.itemconfig(self.pill_specular_id, state="hidden"))
 
         self.root.deiconify()
         set_no_activate(self.root)
@@ -440,11 +451,27 @@ class FloatingHUD:
         self.canvas.coords(self.settings_btn_id, cfg["settings_x"], self._height // 2)
         self.canvas.coords(self.history_btn_id, cfg["history_x"], self._height // 2)
 
+        self._apply_state_style()
+
     # ── Internal Styling & Animation ──────────────────────────────
 
     def _apply_state_style(self) -> None:
         theme = theme_manager.current_theme
         st = HUD_STATES.get(self._state, HUD_STATES["ready"])
+
+        key = theme_manager.current_theme_key
+        cfg = HUD_LAYOUTS[self._current_layout]
+        material = surface(key, theme, cfg, st)
+        if self._material is not material:
+            self._material = material
+            self._photo = ImageTk.PhotoImage(material, master=self.root)
+            self.canvas.itemconfig(self._surface_id, image=self._photo)
+        shape = (self._current_layout, key in GLASS, theme.get("glass_opacity", 1.0) if key in GLASS else 1.0)
+        self.canvas.itemconfig(self.pill_specular_id, state="hidden")
+        if self._shape != shape:
+            translucent = window_shape(self.root, cfg, shape[1], shape[2], TRANSPARENT_COLOR)
+            self.canvas.config(bg=theme["hud_bg"] if translucent else TRANSPARENT_COLOR)
+            self._shape = shape
 
         self.canvas.itemconfig(self.pill_bg_id, fill=st["bg"], outline=st["border"])
         specular_color = st.get("specular") or theme.get("hud_specular", theme.get("hud_border", "#ffffff"))
@@ -457,6 +484,8 @@ class FloatingHUD:
         # Update badge text and colors
         mode_info = config.current_mode_info
         badge_text = mode_info.get("badge", "✍️ Smart")
+        if config.get("speech_engine") in ("groq", "openai"):
+            badge_text = "☁ " + badge_text.split(" ", 1)[-1]
         self.canvas.itemconfig(
             self.badge_txt_id,
             text=badge_text,
@@ -507,6 +536,15 @@ class FloatingHUD:
 
     # ── Mouse Interaction ─────────────────────────────────────────
 
+    def _reflect_pointer(self, event):
+        if theme_manager.current_theme_key != "liquid_glass":
+            return
+        radius = HUD_LAYOUTS[self._current_layout]["radius"]
+        center = max(radius + 10, min(self._width - radius - 10, event.x))
+        self.canvas.coords(self.pill_specular_id, center-10, 3, center+10, 3)
+        self.canvas.itemconfigure(self.pill_specular_id, state="normal", width=1)
+        self.canvas.tag_raise(self.pill_specular_id)
+
     def _on_press(self, event) -> None:
         self._click_origin = (event.x_root, event.y_root)
         self._drag_start_x = event.x
@@ -529,7 +567,10 @@ class FloatingHUD:
 
         clicked_tags = self.canvas.gettags(self.canvas.find_withtag("current"))
 
-        if "mode_button" in clicked_tags:
+        cfg = HUD_LAYOUTS[self._current_layout]
+        in_badge = (cfg["badge_x1"] <= event.x <= cfg["badge_x2"]
+                    and cfg["badge_y1"] <= event.y <= cfg["badge_y2"])
+        if in_badge or "mode_button" in clicked_tags:
             self._trigger_cycle_mode()
         elif "settings_button" in clicked_tags:
             self._trigger_settings()

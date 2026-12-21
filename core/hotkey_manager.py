@@ -85,12 +85,12 @@ class HotkeyManager:
                 return "win"
             return name
         elif isinstance(key, keyboard.KeyCode):
+            if key.vk == 32 or key.char == " ":
+                return "space"
             if key.char:
                 return key.char.lower()
             if key.vk is not None:
                 # Handle special virtual key codes if char is None
-                if key.vk == 32:
-                    return "space"
                 return f"vk_{key.vk}"
         return str(key).lower()
 

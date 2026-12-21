@@ -6,6 +6,7 @@ Features CUDA hardware auto-acceleration, warm-up caching, and bilingual English
 
 import os
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
+import sys
 import time
 import threading
 from pathlib import Path
@@ -14,7 +15,7 @@ import numpy as np
 
 from faster_whisper import WhisperModel
 from config import (
-    config,
+    config, DEFAULT_CONFIG,
     WARMUP_CACHE_FILE,
     WARMUP_CACHE_MAX_AGE,
 )
@@ -53,11 +54,17 @@ def _clear_warmup_cache():
         pass
 
 
+def model_path(name):
+    folder = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent)) / "models" / name
+    return str(folder) if (folder / "model.bin").is_file() else name
+
+
 def _find_cached_models() -> List[str]:
     """Return a list of Whisper model names that are already fully cached locally."""
-    cached = []
+    cached = ["small"] if model_path("small") != "small" else []
     try:
-        hub_dir = Path.home() / ".cache" / "huggingface" / "hub"
+        from huggingface_hub.constants import HF_HUB_CACHE
+        hub_dir = Path(HF_HUB_CACHE)
         if not hub_dir.exists():
             return cached
         for item in hub_dir.iterdir():
@@ -65,7 +72,7 @@ def _find_cached_models() -> List[str]:
                 snapshots = item / "snapshots"
                 if snapshots.exists():
                     for snap in snapshots.iterdir():
-                        if snap.is_dir() and any((snap / f).exists() for f in ("model.bin", "model.safetensors")):
+                        if snap.is_dir() and all((snap / f).is_file() for f in ("model.bin", "config.json", "tokenizer.json")):
                             raw_name = item.name.replace("models--Systran--faster-", "")
                             if raw_name.startswith("distil-whisper-"):
                                 m_id = "distil-" + raw_name.replace("distil-whisper-", "")
@@ -73,7 +80,8 @@ def _find_cached_models() -> List[str]:
                                 m_id = raw_name.replace("whisper-", "")
                             else:
                                 m_id = raw_name
-                            cached.append(m_id)
+                            if m_id not in cached:
+                                cached.append(m_id)
                             break
     except Exception:
         pass
@@ -89,6 +97,10 @@ class Transcriber:
         self._current_device: Optional[str] = None
         self._lock = threading.RLock()
         self._is_loading = False
+
+    @property
+    def model_name(self):
+        return self._current_model_name or config.get("whisper_model", "small")
 
     @property
     def is_loaded(self) -> bool:
@@ -121,9 +133,9 @@ class Transcriber:
 
             try:
                 self._model = WhisperModel(
-                    target_model,
+                    model_path(target_model),
                     device=target_device,
-                    compute_type=target_compute,
+                    compute_type=target_compute, local_files_only=True,
                 )
                 self._current_model_name = target_model
                 self._current_device = target_device
@@ -152,9 +164,9 @@ class Transcriber:
                     _clear_warmup_cache()
                     try:
                         self._model = WhisperModel(
-                            target_model,
+                            model_path(target_model),
                             device="cpu",
-                            compute_type="int8",
+                            compute_type="int8", local_files_only=True,
                         )
                         self._current_model_name = target_model
                         self._current_device = "cpu"
@@ -193,7 +205,7 @@ class Transcriber:
         if fallback_model:
             print(f"[Transcriber] Falling back to available local model '{fallback_model}'...")
             try:
-                self._model = WhisperModel(fallback_model, device=device, compute_type=compute)
+                self._model = WhisperModel(model_path(fallback_model), device=device, compute_type=compute, local_files_only=True)
                 self._current_model_name = fallback_model
                 self._current_device = device
                 config.set("whisper_model", fallback_model)
@@ -220,7 +232,7 @@ class Transcriber:
                 ):
                     raise
                 _clear_warmup_cache()
-                self._model = WhisperModel(self._current_model_name, device="cpu", compute_type="int8")
+                self._model = WhisperModel(model_path(self._current_model_name), device="cpu", compute_type="int8", local_files_only=True)
                 self._current_device = "cpu"
                 return self._decode(audio)
 
@@ -233,6 +245,8 @@ class Transcriber:
         language = config.get("whisper_language", None)
         initial_prompt = config.get("whisper_initial_prompt", None)
 
+        if initial_prompt == DEFAULT_CONFIG["whisper_initial_prompt"]:
+            initial_prompt = None
         segments, info = self._model.transcribe(
             audio, beam_size=beam_size, vad_filter=vad_filter,
             initial_prompt=initial_prompt, language=language,

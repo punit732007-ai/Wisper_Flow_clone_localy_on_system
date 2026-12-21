@@ -1,4 +1,6 @@
 faster-whisper>=1.2.0
+# Compatible with faster-whisper audio decoding (metadata_errors).
+av==16.1.0
 sounddevice>=0.5.0
 numpy>=1.26.0
 pyautogui>=0.9.54

@@ -192,7 +192,7 @@ class AudioEngine:
 
         # VAD & Silence Auto-Stop
         rec_mode = config.get("recording_mode", "push_to_talk")
-        if rec_mode in ("vad", "toggle") and self._on_silence_stop is not None:
+        if rec_mode == "vad" and self._on_silence_stop is not None:
             threshold = config.get("silence_threshold", 0.015)
             silence_limit = config.get("silence_duration", 1.8)
             now = time.perf_counter()
@@ -205,4 +205,5 @@ class AudioEngine:
                     self._silence_start_time = now
                 elif (now - self._silence_start_time) >= silence_limit:
                     # Silence exceeded — auto-stop
-                    self._on_silence_stop()
+                    notify, self._on_silence_stop = self._on_silence_stop, None
+                    notify()

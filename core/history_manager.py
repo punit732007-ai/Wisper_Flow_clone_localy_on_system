@@ -49,6 +49,7 @@ class HistoryManager:
         duration_sec: float,
         language: str = "en",
         model_name: str = "",
+        output_language: str = "",
     ) -> Dict[str, Any]:
         """Record a newly completed dictation."""
         entry = {
@@ -63,6 +64,7 @@ class HistoryManager:
             "word_count": len(refined_text.split()),
             "language": language,
             "model_name": model_name,
+            "output_language": output_language or language,
         }
 
         with self._lock:

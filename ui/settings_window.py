@@ -14,6 +14,7 @@ from typing import Callable, Optional, List, Dict, Any, Tuple
 from config import config, DEFAULT_DICTATION_MODES
 from core.audio_engine import AudioEngine
 from core.ai_refiner import ai_refiner
+from core.languages import LANGUAGES
 from ui.theme_engine import theme_manager
 from ui.theme_applicator import theme_applicator
 
@@ -490,6 +491,12 @@ class SettingsWindow:
         ollama_models = ["qwen2.5:0.5b", "qwen2.5:1.5b", "qwen2.5:3b", "qwen2.5:7b", "llama3.1:8b", "phi3:mini", "gemma2:2b", "gemma2:9b", "qwen3:8b"]
         ttk.Combobox(ollama_frame, textvariable=self.ollama_model_var, values=ollama_models, width=22).grid(row=0, column=1, padx=6, sticky="w")
 
+        tk.Label(ollama_frame, text="Timeout (s)", bg=theme["bg_primary"],
+                 fg=theme["fg_primary"]).grid(row=0, column=2, padx=(12, 4))
+        self.timeout_var = tk.StringVar(value=str(config.get("ollama_timeout", 20)))
+        ttk.Combobox(ollama_frame, textvariable=self.timeout_var, state="readonly",
+                     values=(10, 20, 45, 90, 180), width=5).grid(row=0, column=3)
+
         # Cloud API Keys
         groq_frame = tk.LabelFrame(content, text="Cloud API Keys", bg=theme["bg_primary"], fg=theme["accent"], padx=8, pady=6)
         groq_frame.pack(fill="x", pady=(6, 8))
@@ -540,6 +547,18 @@ class SettingsWindow:
         theme = theme_manager.current_theme
         content = tk.Frame(frame, bg=theme["bg_primary"], padx=16, pady=16)
         content.pack(fill="both", expand=True)
+
+        ttk.Label(content, text="Translation & speech", style="Header.TLabel").pack(anchor="w")
+        row = ttk.Frame(content)
+        row.pack(fill="x", pady=(4, 8))
+        ttk.Label(row, text="Translate mode output").pack(side="left")
+        self.target_var = tk.StringVar(value=LANGUAGES.get(config.get("translation_target"), "English"))
+        ttk.Combobox(row, textvariable=self.target_var, values=list(LANGUAGES.values()),
+                     width=12, state="readonly").pack(side="left", padx=8)
+        self.read_var = tk.BooleanVar(value=config.get("read_aloud", False))
+        tk.Checkbutton(row, text="Read results aloud", variable=self.read_var,
+                       bg=theme["bg_primary"], fg=theme["fg_primary"],
+                       selectcolor=theme["bg_tertiary"]).pack(side="left")
 
         ttk.Label(content, text="Select Mode to Edit", style="Header.TLabel").pack(anchor="w", pady=(0, 4))
 
@@ -739,6 +758,7 @@ class SettingsWindow:
         config.set("whisper_initial_prompt", self.init_prompt_txt.get("1.0", "end").strip())
 
         # AI Backend
+        config.set("ollama_timeout", int(self.timeout_var.get()))
         config.set("ai_backend", self.ai_backend_var.get())
         config.set("ollama_model", self.ollama_model_var.get().strip())
         config.set("groq_api_key", self.groq_key_var.get().strip())
@@ -750,6 +770,9 @@ class SettingsWindow:
         if hasattr(self, "custom_model_var"):
             config.set("custom_model", self.custom_model_var.get().strip())
 
+        if hasattr(self, "target_var"):
+            config.set("translation_target", next(k for k, v in LANGUAGES.items() if v == self.target_var.get()))
+            config.set("read_aloud", self.read_var.get())
         # Mode prompt edit
         raw_mode = self.selected_mode_key.get()
         key = raw_mode.split(" — ")[0].strip() if " — " in raw_mode else raw_mode.strip()

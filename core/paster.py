@@ -35,7 +35,8 @@ if sys.platform == "win32":
 
     class INPUT(ctypes.Structure):
         class _INPUT_UNION(ctypes.Union):
-            _fields_ = [("ki", KEYBDINPUT)]
+            # INPUT must fit MOUSEINPUT, the largest member of the Win32 union.
+            _fields_ = [("ki", KEYBDINPUT), ("padding", ctypes.c_byte * (32 if sys.maxsize > 2**32 else 24))]
         _anonymous_ = ("_union",)
         _fields_ = [
             ("type", wintypes.DWORD),
@@ -78,7 +79,9 @@ def type_unicode_direct(text: str) -> None:
 
     n_inputs = len(inputs)
     input_array = (INPUT * n_inputs)(*inputs)
-    _SendInput(n_inputs, input_array, ctypes.sizeof(INPUT))
+    sent = _SendInput(n_inputs, input_array, ctypes.sizeof(INPUT))
+    if sent != n_inputs:
+        raise OSError(f"Windows accepted {sent} of {n_inputs} input events")
 
 
 def paste_via_clipboard(text: str) -> None:
@@ -86,7 +89,7 @@ def paste_via_clipboard(text: str) -> None:
     if not text:
         return
 
-    old_clipboard = ""
+    old_clipboard = None
     restore_enabled = config.get("restore_clipboard", True)
     if restore_enabled:
         try:
@@ -102,13 +105,14 @@ def paste_via_clipboard(text: str) -> None:
     pyautogui.hotkey("ctrl", "v")
 
     # Restore old clipboard asynchronously
-    if restore_enabled and old_clipboard:
+    if restore_enabled and old_clipboard is not None:
         delay = config.get("clipboard_restore_delay", 0.4)
 
         def _restore():
             time.sleep(delay)
             try:
-                pyperclip.copy(old_clipboard)
+                if pyperclip.paste() == text:
+                    pyperclip.copy(old_clipboard)
             except Exception:
                 pass
 
@@ -182,5 +186,5 @@ def paste_text(text: str) -> None:
         paste_via_clipboard(text)
         print(f"[Paster] Pasted {len(text)} chars (clipboard) OK")
     except Exception as e:
-        print(f"[Paster] All paste methods failed: {e}")
+        raise RuntimeError("All paste methods failed") from e
 

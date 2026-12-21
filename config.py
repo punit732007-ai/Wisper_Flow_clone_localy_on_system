@@ -223,6 +223,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "current_mode": "smart",
     "ai_backend": "ollama",            # "ollama", "groq", "openai", "gemini", "custom", "none"
     
+    "translation_target": "en",
+    "read_aloud": False,
+
     # Ollama
     "ollama_base_url": "http://localhost:11434",
     "ollama_model": "qwen3:8b",
@@ -352,7 +355,16 @@ class ConfigManager:
 
     @property
     def current_mode_info(self) -> Dict[str, str]:
-        mode_key = self._config.get("current_mode", "smart")
+        key = self.get("current_mode", "smart")
+        info = self.mode_info(key)
+        if key == "translate":
+            from core.languages import LANGUAGES
+            target = self.get("translation_target", "en")
+            info["name"] = "Translate to " + LANGUAGES.get(target, "English")
+            info["badge"] = "🌐 " + target.upper()
+        return info
+
+    def mode_info(self, mode_key: str) -> Dict[str, str]:
         modes = self._config.get("dictation_modes", DEFAULT_DICTATION_MODES)
         info = modes.get(mode_key, DEFAULT_DICTATION_MODES.get(mode_key, DEFAULT_DICTATION_MODES["smart"]))
         if isinstance(info, dict):

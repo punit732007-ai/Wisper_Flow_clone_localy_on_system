@@ -21,6 +21,40 @@ Now featuring an **interactive Theme Studio with 35+ handcrafted aesthetic style
 
 ---
 
+## Translation and spoken playback
+
+[Utter](https://github.com/rsgalloway/utter) provides text playback, translation and a command-line interface. LocalWhisper already handled microphone capture, local recognition, editing and paste. This update connects those workflows through the existing Windows interface.
+
+| Task | How to use it |
+| --- | --- |
+| Dictate quickly | Choose Direct for Whisper output without an AI request. Hold Ctrl + Space and release to finish. |
+| Record through pauses | In Microphone choose Toggle for manual stopping. VAD stops after speech followed by silence. |
+| Translate speech | Choose a provider in **AI Refiners**. In **Mode Prompts**, choose one of 20 output languages and save. Cycle the HUD mode to Translate. The badge shows the target code. |
+| Read every result | Enable **Read results aloud** under **Mode Prompts**. Playback defaults to off. Press Escape or start a new recording to stop. |
+| Replay or translate a past entry | Open **History** and select a transcript. Use **Read aloud** or **Stop**. For a translated preview, select **Re-refine with Mode → translate** and copy the result to keep it. |
+
+Translation uses your configured AI model. Choose local Ollama for offline processing with a downloaded model. Increase **Timeout (s)** in AI Refiners if the first load is slow. If translation fails, the app keeps the original in History, warns you and skips pasting. English remains the default target. The custom English translation prompt applies to English and Hindi input. Other pairs use a language-specific prompt.
+
+Playback uses Windows PowerShell and installed System.Speech desktop voices. A matching voice is selected when available. The default voice may mispronounce other languages. Translation quality and pronunciation depend on the model and voices you install.
+
+### Command line and Python
+
+Run these from the project folder after installation. Text can also come from standard input. `--file` reads UTF-8.
+
+```powershell
+.\.venv\Scripts\python speak.py "Good morning"
+.\.venv\Scripts\python speak.py --file notes.txt -s en -t es --text-only
+.\.venv\Scripts\python speak.py "Hello" --wav greeting.wav
+```
+
+```python
+from core.ai_refiner import ai_refiner
+from core.speech import speaker
+
+text = ai_refiner.refine("Good morning", "en", mode_key="translate", target="hi")
+speaker.speak(text, "hi", wait=True)
+```
+
 ## 🎨 35+ Handcrafted Aesthetic Themes
 
 LocalWhisper Pro includes over 35 distinct visual themes inspired by iconic art movements, retro tech eras, lifestyle subcultures, and cutting-edge UI paradigms.
@@ -157,23 +191,22 @@ You can open the Themes Studio in 3 different convenient ways:
 
 ## 🧪 Automated Test Suite
 
-LocalWhisper Pro includes a comprehensive test suite validating all 35+ themes, color schemas, layout presets, concurrency safety, and audio pipelines:
+Use an isolated profile for tests to protect your app settings. In a fresh PowerShell session run these commands, then close that session.
 
-```bash
-# Run Theme Engine & Palette tests:
-python -m unittest tests/test_themes.py
-
-# Run the complete unified verification suite:
-python tests/test_suite.py
+```powershell
+uv pip install pytest
+$env:USERPROFILE = (New-Item -ItemType Directory -Force "$env:TEMP\localwhisper-tests").FullName
+.\.venv\Scripts\python -m pytest tests --ignore=tests/test_suite.py -q
 ```
 
----
+The excluded file is a legacy runner that imports tests already collected directly.
 
-## 🔒 Architecture & Privacy
+## Architecture and privacy
 
-- **No Clipboard Overwrites**: LocalWhisper Pro types your refined text directly into the active window cursor (`pynput` / `SendInput`), keeping your Windows Clipboard History (`Win + V`) completely clean and private.
-- **Offline First**: All audio stays on your local machine. Faster-Whisper runs locally on your GPU/CPU, and Ollama runs completely offline without sending any audio or text to third-party servers.
-- **Dynamic Thread-Safe UI**: Uses queue-drained event loops ensuring 100% crash-free Tkinter performance on Windows.
+- `main.py` queues recording controls on the HUD thread. `core/pipeline.py` runs transcription and refinement independently of Windows UI and paste actions. History stores the original, result and language codes before paste.
+- `core/speech.py` sends text to the Windows synthesizer over standard input. No remote speech service is required.
+- Whisper processes audio locally. Remote AI providers receive transcript text. Local history stores up to 500 entries in the .localwhisper folder under your Windows profile. Use **Clear All** in History to remove them.
+- Clipboard mode temporarily copies results and attempts to restore previous text. Windows clipboard history may retain them. Non-text clipboard formats are not restored.
 
 ---
 

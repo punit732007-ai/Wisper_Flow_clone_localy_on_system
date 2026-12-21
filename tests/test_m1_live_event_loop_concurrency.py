@@ -4,6 +4,7 @@ Simulates real-world conditions where background threads hammer schedule()
 WHILE the Tkinter event loop is actively running and ticking.
 """
 
+import gc
 import sys
 import time
 import queue
@@ -23,6 +24,8 @@ class TestLiveEventLoopConcurrency(unittest.TestCase):
 
     def test_concurrent_scheduling_during_live_mainloop_ticks(self):
         print("\n  [Live Mainloop Concurrency] Hammering schedule() while Tkinter _tick() is active...")
+        # Finalize prior tests’ Tk interpreters on the UI thread before workers allocate.
+        gc.collect()
         hud = FloatingHUD()
 
         num_threads = 10

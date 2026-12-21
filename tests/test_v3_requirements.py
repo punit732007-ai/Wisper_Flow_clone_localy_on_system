@@ -47,7 +47,7 @@ from config import (
 )
 from core.audio_engine import AudioEngine
 from core.transcriber import Transcriber
-from core.ai_refiner import AIRefiner, ai_refiner
+from core.ai_refiner import AIRefiner, ai_refiner, TranslationError
 from core.history_manager import HistoryManager, history_manager
 from core.sound_effects import play_start, play_stop, play_success, play_error
 from core.hotkey_manager import HotkeyManager
@@ -1083,8 +1083,8 @@ class TestRealWorldScenarios(unittest.TestCase):
         config.set("current_mode", "translate", auto_save=False)
         config.set("ai_backend", "none", auto_save=False)
 
-        result = refiner.refine(hindi_input, "hi")
-        self.assertTrue(len(result) > 0)
+        with self.assertRaises(TranslationError):
+            refiner.refine(hindi_input, "hi")
 
 
 # ==============================================================================

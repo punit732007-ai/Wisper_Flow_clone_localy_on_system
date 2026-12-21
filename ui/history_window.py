@@ -11,7 +11,8 @@ from typing import Optional
 
 from config import config
 from core.history_manager import history_manager
-from core.ai_refiner import ai_refiner
+from core.ai_refiner import ai_refiner, TranslationError
+from core.speech import speaker
 from ui.theme_engine import theme_manager
 from ui.theme_applicator import theme_applicator
 
@@ -24,6 +25,8 @@ class HistoryWindow:
         self.win: Optional[tk.Toplevel] = None
         self._selected_entry_id: Optional[str] = None
         self._current_entries = []
+        self._language = "en"
+        self._revision = 0
 
     def show(self) -> None:
         """Create or focus the history window."""
@@ -105,6 +108,13 @@ class HistoryWindow:
         )
         self.detail_text.pack(fill="both", expand=True, pady=(0, 10))
 
+        playback = tk.Frame(right_frame, bg=theme["bg_secondary"])
+        playback.pack(fill="x", pady=(0, 6))
+        for label, action in (("Read aloud", self._read), ("Stop", speaker.stop)):
+            tk.Button(playback, text=label, command=action, relief="flat",
+                      bg=theme["bg_tertiary"], fg=theme["fg_primary"],
+                      activebackground=theme["accent_hover"]).pack(side="left", padx=(0, 8))
+
         # Action Buttons
         btn_bar = tk.Frame(right_frame, bg=theme["bg_secondary"])
         btn_bar.pack(fill="x")
@@ -139,6 +149,8 @@ class HistoryWindow:
         query = self.search_var.get().strip() if hasattr(self, "search_var") else ""
         self._current_entries = history_manager.get_entries(limit=100, search_query=query)
 
+        self._revision += 1
+        self._selected_entry_id = None
         self.entry_listbox.delete(0, "end")
         for e in self._current_entries:
             snippet = e.get("refined_text", "")[:28].replace("\n", " ")
@@ -163,6 +175,10 @@ class HistoryWindow:
             self._show_entry(entry)
 
     def _show_entry(self, entry: dict) -> None:
+        self._revision += 1
+        self._language = entry.get("output_language") or (
+            "en" if entry.get("mode_key") == "translate" else entry.get("language", "en")
+        )
         self._selected_entry_id = entry.get("id")
         mode = entry.get("mode_name", "")
         dur = entry.get("duration_sec", 0.0)
@@ -172,6 +188,13 @@ class HistoryWindow:
         self.meta_lbl.config(text=f"📅 {dt}  |  🎯 {mode}  |  ⏱️ {dur}s  |  📝 {wc} words")
         self.detail_text.delete("1.0", "end")
         self.detail_text.insert("1.0", entry.get("refined_text", ""))
+
+    def _read(self):
+        try:
+            speaker.speak(self.detail_text.get("1.0", "end").strip(), self._language,
+                          on_error=lambda msg: self.parent.after(0, messagebox.showwarning, "Speech", msg))
+        except OSError as exc:
+            messagebox.showwarning("Speech", str(exc))
 
     def _copy_selected(self) -> None:
         text = self.detail_text.get("1.0", "end").strip()
@@ -222,17 +245,27 @@ class HistoryWindow:
         def _do_refine():
             target_mode = sel_mode.get()
             dlg.destroy()
-            self.detail_text.delete("1.0", "end")
-            self.detail_text.insert("1.0", "Re-refining with AI...")
+            self._revision += 1
+            revision = self._revision
+            target = config.get("translation_target", "en")
+            language = entry.get("language", "en")
+            previous = self.detail_text.get("1.0", "end-1c")
+            self.meta_lbl.config(text="Re-refining…")
+
+            def _done(text, error):
+                if revision != self._revision or not self.win.winfo_exists():
+                    return
+                self.meta_lbl.config(text=error or "Preview · Copy to keep this version")
+                if not error and previous == self.detail_text.get("1.0", "end-1c"):
+                    self._language = target if target_mode == "translate" else language
+                    self._update_detail(text)
 
             def _worker():
-                orig_mode = config.get("current_mode", "smart")
-                config.set("current_mode", target_mode, auto_save=False)
-                new_text = ai_refiner.refine(raw_text, entry.get("language", "en"))
-                config.set("current_mode", orig_mode, auto_save=False)
-
-                if self.win and self.win.winfo_exists():
-                    self.win.after(0, lambda: self._update_detail(new_text))
+                try:
+                    text = ai_refiner.refine(raw_text, language, mode_key=target_mode, target=target)
+                    self.parent.after(0, _done, text, "")
+                except TranslationError as exc:
+                    self.parent.after(0, _done, "", str(exc))
 
             import threading
             threading.Thread(target=_worker, daemon=True).start()

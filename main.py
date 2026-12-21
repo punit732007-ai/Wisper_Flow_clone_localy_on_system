@@ -21,7 +21,10 @@ if sys.platform == "win32":
 
 import time
 import threading
-from typing import Optional
+from dataclasses import asdict
+from tkinter import messagebox
+from core.speech import speaker
+from core.pipeline import process_audio
 
 from config import config
 from core.audio_engine import AudioEngine
@@ -47,7 +50,7 @@ class LocalWhisperApp:
         self.audio = AudioEngine()
         self.transcriber = Transcriber()
         self.is_processing = False
-        self._shutdown_event = threading.Event()
+        self._session = 0
 
         # UI Windows
         self.hud = FloatingHUD(
@@ -84,11 +87,11 @@ class LocalWhisperApp:
         )
 
         self.hotkeys = HotkeyManager(
-            on_start_record=self.start_recording,
-            on_stop_record=self.stop_and_process,
-            on_toggle_record=self.toggle_recording,
+            on_start_record=lambda: self.hud.schedule(self.start_recording),
+            on_stop_record=lambda: self.hud.schedule(self.stop_and_process),
+            on_toggle_record=lambda: self.hud.schedule(self.toggle_recording),
             on_cycle_mode=self.cycle_mode,
-            on_cancel_record=self.cancel_recording,
+            on_cancel_record=lambda: self.hud.schedule(self.cancel_recording),
         )
 
         # Register UI windows with ThemeApplicator for seamless live recoloring
@@ -146,22 +149,22 @@ class LocalWhisperApp:
             print("[Main] Whisper model is still loading, please wait...")
             return
 
+        self._session += 1
+        session = self._session
         try:
+            speaker.stop()
             play_start()
-            self.hud.schedule(self.hud.set_state, "recording")
+            self.hud.set_state("recording")
             self.audio.start(
                 on_level=self._on_audio_level,
-                on_silence_stop=self._on_vad_silence,
+                on_silence_stop=lambda: self.hud.schedule(self._on_vad_silence, session),
             )
             print("[Main] Recording started...")
         except Exception as e:
             print(f"[Main] Failed to start recording: {e}")
             play_error()
             self.hud.schedule(self.hud.set_state, "error")
-            def _revert_ready():
-                time.sleep(1.5)
-                self.hud.schedule(self.hud.set_state, "ready")
-            threading.Thread(target=_revert_ready, daemon=True, name="hud-error-revert").start()
+            self.hud.root.after(1500, self._reset_status, session)
 
     def stop_and_process(self) -> None:
         """Stop audio capture and process through transcription & AI pipeline."""
@@ -170,23 +173,23 @@ class LocalWhisperApp:
 
         self.is_processing = True
         play_stop()
-        self.hud.schedule(self.hud.set_state, "processing")
+        self.hud.set_state("processing")
 
-        # Capture audio buffer
-        audio_data = self.audio.stop()
-        duration_sec = len(audio_data) / config.get("sample_rate", 16000)
-        print(f"[Main] Recording captured: {duration_sec:.2f}s ({len(audio_data)} samples)")
-
-        # Run pipeline in worker thread to prevent UI freezing
-        threading.Thread(
-            target=self._pipeline_worker,
-            args=(audio_data, duration_sec),
-            daemon=True,
-            name="pipeline-worker",
-        ).start()
+        try:
+            audio_data = self.audio.stop()
+            duration = len(audio_data) / config.get("sample_rate", 16000)
+            threading.Thread(
+                target=self._pipeline_worker,
+                args=(audio_data, duration, config.get("current_mode"), config.get("translation_target")),
+                daemon=True, name="pipeline-worker",
+            ).start()
+        except Exception:
+            self._finish("error")
+            raise
 
     def cancel_recording(self) -> None:
         """Discard current recording without processing."""
+        speaker.stop()
         if self.audio.is_recording:
             self.audio.stop()
             play_error()
@@ -200,8 +203,10 @@ class LocalWhisperApp:
         else:
             self.start_recording()
 
-    def _on_vad_silence(self) -> None:
+    def _on_vad_silence(self, session) -> None:
         """Triggered automatically by AudioEngine when silence duration is reached in VAD mode."""
+        if session != self._session:
+            return
         print("[Main] VAD silence detected — auto-stopping recording...")
         self.stop_and_process()
 
@@ -211,67 +216,46 @@ class LocalWhisperApp:
 
     # ── Pipeline Worker ───────────────────────────────────────────
 
-    def _pipeline_worker(self, audio_data, duration_sec: float) -> None:
-        """Background pipeline: Transcribe -> AI Refine -> Paste -> History Record."""
+    def _pipeline_worker(self, audio_data, duration_sec, mode=None, target=None):
+        state = "ready"
         try:
-            min_dur = config.get("min_recording_duration", 0.4)
-            if duration_sec < min_dur or len(audio_data) == 0:
-                print(f"[Pipeline] Audio duration ({duration_sec:.2f}s) below threshold ({min_dur}s) — skipping.")
+            result = process_audio(self.transcriber, audio_data, duration_sec, mode=mode, target=target)
+            if result is None:
+                return
+            entry = asdict(result)
+            warning = entry.pop("warning")
+            history_manager.add_entry(**entry)
+            if warning:
+                self.hud.schedule(messagebox.showwarning, "Translation", warning + " Original saved in History.")
+                state = "error"
                 return
 
-            t0 = time.perf_counter()
-
-            # Step 1: Faster-Whisper Inference
-            raw_text, lang, prob = self.transcriber.transcribe(audio_data)
-            if not raw_text.strip():
-                print("[Pipeline] No speech detected in audio.")
-                return
-
-            whisper_time = time.perf_counter() - t0
-
-            # Step 2: AI Multi-Mode Refinement
-            mode_info = config.current_mode_info
-            mode_key = config.get("current_mode", "smart")
-            t_refine = time.perf_counter()
-
-            refined_text = ai_refiner.refine(raw_text, lang)
-            refine_time = time.perf_counter() - t_refine
-
-            total_time = time.perf_counter() - t0
-            safe_text = refined_text.encode("ascii", errors="replace").decode("ascii")
-            print(
-                f"[Pipeline] Whisper: {whisper_time:.2f}s | Refine: {refine_time:.2f}s | Total: {total_time:.2f}s\n"
-                f"           Result: {safe_text}"
-            )
-
-            # Step 3: Paste at Active Cursor
-            paste_text(refined_text)
+            paste_text(result.refined_text)
+            state = "success"
             play_success()
-
-            # Step 4: Record into History
-            history_manager.add_entry(
-                raw_text=raw_text,
-                refined_text=refined_text,
-                mode_key=mode_key,
-                mode_name=mode_info.get("name", "Smart Dictation"),
-                duration_sec=duration_sec,
-                language=lang,
-                model_name=config.get("whisper_model", "medium"),
-            )
-
-            # Flash success state
-            self.hud.schedule(self.hud.set_state, "success")
-            time.sleep(1.2)
-
+            if config.get("read_aloud", False):
+                try:
+                    speaker.speak(result.refined_text, result.output_language,
+                                  on_error=lambda msg: self.hud.schedule(messagebox.showwarning, "Speech", msg))
+                except OSError as exc:
+                    self.hud.schedule(messagebox.showwarning, "Speech", str(exc))
         except Exception as exc:
-            print(f"[Pipeline] Error during processing: {exc}")
-            play_error()
-            self.hud.schedule(self.hud.set_state, "error")
-            time.sleep(1.5)
-
+            print(f"[Pipeline] Processing failed: {type(exc).__name__}")
+            state = "error"
         finally:
-            self.is_processing = False
-            self.hud.schedule(self.hud.set_state, "ready")
+            self.hud.schedule(self._finish, state)
+
+    def _finish(self, state):
+        self.is_processing = False
+        self.hud.set_state(state)
+        if state == "error":
+            play_error()
+        if state != "ready":
+            self.hud.root.after(1200, self._reset_status, self._session)
+
+    def _reset_status(self, session):
+        if session == self._session and not self.audio.is_recording and not self.is_processing:
+            self.hud.set_state("ready")
 
     # ── UI Actions & Navigation ───────────────────────────────────
 
@@ -303,6 +287,7 @@ class LocalWhisperApp:
         """Apply dynamic configuration changes without restart."""
         print("[Main] Reloading updated configuration...")
         self.hotkeys.rebind()
+        self.hud.schedule(self.hud._apply_state_style)
         # Reload whisper model if changed
         threading.Thread(target=lambda: self.transcriber.load_model(force=False), daemon=True).start()
 
@@ -316,6 +301,7 @@ class LocalWhisperApp:
     def shutdown(self) -> None:
         """Gracefully shut down all subsystems."""
         print("[LocalWhisper Pro] Shutting down...")
+        speaker.stop()
         self.hotkeys.stop()
         self.tray.stop()
         if self.audio.is_recording:

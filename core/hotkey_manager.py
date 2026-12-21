@@ -103,10 +103,12 @@ class HotkeyManager:
 
     def _handle_press(self, key) -> None:
         k_str = self._normalize_key(key)
+        if k_str in self._pressed_keys:
+            return
         self._pressed_keys.add(k_str)
 
         # Cancel on Escape
-        if k_str == "esc" and self._is_recording_active:
+        if k_str == "esc":
             self._is_recording_active = False
             if self.on_cancel_record:
                 self.on_cancel_record()
@@ -115,7 +117,7 @@ class HotkeyManager:
         hotkey_str = config.get("hotkey", "ctrl+space").strip().lower()
         rec_mode = config.get("recording_mode", "push_to_talk")
 
-        if self._is_hotkey_matched(hotkey_str):
+        if k_str in hotkey_str.split("+") and self._is_hotkey_matched(hotkey_str):
             if rec_mode == "push_to_talk":
                 if not self._is_recording_active:
                     self._is_recording_active = True

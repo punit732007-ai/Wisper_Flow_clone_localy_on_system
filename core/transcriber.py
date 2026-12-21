@@ -8,39 +8,9 @@ import os
 os.environ["HF_HUB_DISABLE_SYMLINKS_WARNING"] = "1"
 import time
 import threading
+from pathlib import Path
 from typing import Tuple, Optional, List
 import numpy as np
-
-# Monkey-patch: bypass pyav if needed
-import sys
-import types
-
-_fake_av = types.ModuleType("av")
-_fake_av.__path__ = []
-_fake_av_audio = types.ModuleType("av.audio")
-_fake_av_container = types.ModuleType("av.container")
-_fake_av_codec = types.ModuleType("av.codec")
-
-class _FakeAudioFrame:
-    pass
-
-class _FakeAudioCodecContext:
-    pass
-
-class _FakeContainer:
-    pass
-
-_fake_av_audio.AudioFrame = _FakeAudioFrame
-_fake_av_audio.AudioCodecContext = _FakeAudioCodecContext
-_fake_av_container.Container = _FakeContainer
-
-sys.modules.setdefault("av", _fake_av)
-sys.modules.setdefault("av.audio", _fake_av_audio)
-sys.modules.setdefault("av.audio.frame", _fake_av_audio)
-sys.modules.setdefault("av.audio.codeccontext", _fake_av_audio)
-sys.modules.setdefault("av.container", _fake_av_container)
-sys.modules.setdefault("av.container.core", _fake_av_container)
-sys.modules.setdefault("av.codec", _fake_av_codec)
 
 from faster_whisper import WhisperModel
 from config import (
@@ -83,26 +53,6 @@ def _clear_warmup_cache():
         pass
 
 
-from pathlib import Path
-
-
-def _clean_stale_hf_locks():
-    """Remove abandoned HuggingFace .lock files that may cause download deadlocks."""
-    try:
-        lock_dir = Path.home() / ".cache" / "huggingface" / "hub" / ".locks"
-        if lock_dir.exists():
-            now = time.time()
-            for lock_file in lock_dir.rglob("*.lock"):
-                try:
-                    # Clean up locks older than 60s
-                    if now - lock_file.stat().st_mtime > 60:
-                        lock_file.unlink()
-                except Exception:
-                    pass
-    except Exception:
-        pass
-
-
 def _find_cached_models() -> List[str]:
     """Return a list of Whisper model names that are already fully cached locally."""
     cached = []
@@ -137,7 +87,7 @@ class Transcriber:
         self._model: Optional[WhisperModel] = None
         self._current_model_name: Optional[str] = None
         self._current_device: Optional[str] = None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._is_loading = False
 
     @property
@@ -164,7 +114,6 @@ class Transcriber:
                 return
 
             self._is_loading = True
-            _clean_stale_hf_locks()
             t0 = time.perf_counter()
             print(
                 f"[Transcriber] Loading model '{target_model}' on {target_device} ({target_compute})..."
@@ -187,7 +136,8 @@ class Transcriber:
                     else:
                         print("[Transcriber] Performing CUDA warm-up pass...")
                         dummy_audio = np.random.randn(16000).astype(np.float32) * 0.05
-                        list(self._model.transcribe(dummy_audio, vad_filter=False))
+                        segments, _ = self._model.transcribe(dummy_audio, vad_filter=False)
+                        list(segments)
                         _mark_warmup_done(target_device, target_model)
                         elapsed = time.perf_counter() - t0
                         print(f"[Transcriber] Warm-up complete — ready in {elapsed:.1f}s")
@@ -214,14 +164,15 @@ class Transcriber:
                         print(f"[Transcriber] CPU fallback model ready in {elapsed:.1f}s")
                     except Exception as cpu_e:
                         print(f"[Transcriber] CPU fallback failed: {cpu_e}")
-                        self._try_cached_fallback(target_device, target_compute, t0)
+                        self._model = None
+                        if not self._try_cached_fallback("cpu", "int8", t0):
+                            raise
                 else:
                     print(f"[Transcriber] Model '{target_model}' load failed: {e}")
                     if not self._try_cached_fallback(target_device, target_compute, t0):
-                        self._is_loading = False
-                        raise e
-
-            self._is_loading = False
+                        raise
+            finally:
+                self._is_loading = False
 
     def _try_cached_fallback(self, device: str, compute: str, t0: float) -> bool:
         """Attempt to fall back to an already cached local model."""
@@ -258,9 +209,22 @@ class Transcriber:
         Transcribe 16kHz float32 audio array.
         Returns: (transcribed_text, detected_language, confidence_prob)
         """
-        if self._model is None:
-            self.load_model()
+        with self._lock:
+            if self._model is None:
+                self.load_model()
+            try:
+                return self._decode(audio)
+            except Exception as exc:
+                if self._current_device != "cuda" or not any(
+                    token in str(exc).lower() for token in ("cuda", "cublas", "cudnn")
+                ):
+                    raise
+                _clear_warmup_cache()
+                self._model = WhisperModel(self._current_model_name, device="cpu", compute_type="int8")
+                self._current_device = "cpu"
+                return self._decode(audio)
 
+    def _decode(self, audio: np.ndarray) -> Tuple[str, str, float]:
         if self._model is None:
             raise RuntimeError("Whisper model could not be initialized.")
 
@@ -269,30 +233,10 @@ class Transcriber:
         language = config.get("whisper_language", None)
         initial_prompt = config.get("whisper_initial_prompt", None)
 
-        try:
-            segments, info = self._model.transcribe(
-                audio,
-                beam_size=beam_size,
-                vad_filter=vad_filter,
-                initial_prompt=initial_prompt,
-                language=language,
-            )
-
-            text_parts: List[str] = []
-            for seg in segments:
-                text_parts.append(seg.text)
-
-            full_text = " ".join(text_parts).strip()
-            detected_lang = info.language if info and info.language else "en"
-            lang_prob = info.language_probability if info else 1.0
-
-            print(f"[Transcriber] lang={detected_lang} ({lang_prob:.2f}): {full_text!r}")
-            return full_text, detected_lang, lang_prob
-
-        except Exception as e:
-            err_msg = str(e).lower()
-            if "cublas" in err_msg or "cuda" in err_msg:
-                print(f"[Transcriber] CUDA runtime error ({e}) — switching to CPU fallback...")
-                self.load_model(force=True)
-                return self.transcribe(audio)
-            raise e
+        segments, info = self._model.transcribe(
+            audio, beam_size=beam_size, vad_filter=vad_filter,
+            initial_prompt=initial_prompt, language=language,
+        )
+        # Whisper segments already carry their own word boundaries.
+        text = "".join(segment.text for segment in segments).strip()
+        return text, (info.language or "en") if info else "en", info.language_probability if info else 1.0

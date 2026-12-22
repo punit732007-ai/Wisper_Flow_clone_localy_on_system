@@ -1,0 +1,12 @@
+LocalWhisper 5 for Windows
+Based on Utter 0.1.3 by Stroiko (MIT), https://github.com/Stroiko/utter
+Original commit e745298c99401e938983bb4d5e23a5da216e44ea
+LocalWhisper adds its own themes, setup, branding, storage and release channel.
+
+NVIDIA Parakeet TDT 0.6B v2, converted by transcribe.cpp to GGUF (Q5_K_M).
+CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
+https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf
+Utter Cleanup v2 by Stroiko, a fine-tune of Qwen3 0.6B, Apache 2.0.
+Model downloads from https://github.com/Stroiko/utter/releases
+llama.cpp is distributed with its license in the llama directory.

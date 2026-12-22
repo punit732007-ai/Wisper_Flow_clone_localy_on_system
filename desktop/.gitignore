@@ -1,0 +1,48 @@
+node_modules/
+target/
+dist/
+*.log
+.env
+models/
+
+.superpowers/
+src-tauri/target/
+src-tauri/target-*/
+src-tauri/gen/
+*.wav
+# Speech test clips are generated locally: scripts/make-fixtures.ps1
+src-tauri/tests/fixtures/*.txt
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# llama.cpp server for smart formatting (scripts/fetch-llama.ps1)
+src-tauri/binaries/llama/
+# Visual C++ runtime DLLs shipped next to the programs (scripts/fetch-vcruntime.ps1)
+src-tauri/binaries/vcruntime/
+
+!src/lib/
+!src-tauri/src/history/
+*.db
+*.db-*

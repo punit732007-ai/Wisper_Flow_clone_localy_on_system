@@ -1,0 +1,66 @@
+name: LocalWhisper Windows desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/fix-windows-paste]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: desktop
+    shell: pwsh
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_OPT_LEVEL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+          cache-on-failure: true
+      - name: Install dependencies
+        run: |
+          npm install -g pnpm@10.32.1
+          pnpm install --frozen-lockfile --ignore-scripts
+          rustc --version
+      - name: Prepare verified Windows runtimes
+        run: |
+          ./scripts/fetch-llama.ps1
+          ./scripts/fetch-vcruntime.ps1
+      - name: Check frontend and build installer
+        run: |
+          pnpm test:meter
+          if ($LASTEXITCODE) { throw "Meter tests failed" }
+          pnpm tauri build --bundles nsis -- --locked
+          if ($LASTEXITCODE) { throw "Bundle failed" }
+      - name: Run native tests
+        run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib --tests
+      - name: Package verified installer
+        run: |
+          $file = Get-Item src-tauri/target/release/bundle/nsis/LocalWhisper_5.0.0_x64-setup.exe
+          $hash = (Get-FileHash $file.FullName).Hash.ToLower()
+          "$hash  $($file.Name)" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Write-Output $hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalWhisper-Windows
+          retention-days: 3
+          compression-level: 0
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/LocalWhisper_5.0.0_x64-setup.exe
+            desktop/SHA256SUMS.txt
+      - name: Exercise real dictation into Edge with synthetic speech
+        timeout-minutes: 6
+        run: |
+          ./scripts/fetch-model.ps1
+          pnpm e2e:shortcuts --exe src-tauri/target/release/localwhisper.exe

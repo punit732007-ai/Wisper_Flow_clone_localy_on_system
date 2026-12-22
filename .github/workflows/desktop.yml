@@ -47,7 +47,7 @@ jobs:
           if ($LASTEXITCODE) { throw "Bundle failed" }
       - name: Test setup, writing styles and theme switching
         run: pnpm test:desktop
-      - name: Package verified installer
+      - name: Collect installer and checksum
         run: |
           $file = Get-Item src-tauri/target/release/bundle/nsis/LocalWhisper_5.0.0_x64-setup.exe
           $hash = (Get-FileHash $file.FullName).Hash.ToLower()
@@ -74,6 +74,7 @@ jobs:
         timeout-minutes: 9
         run: |
           $exe = Join-Path $env:RUNNER_TEMP "LocalWhisperTest/localwhisper.exe"
+          $env:LW_INSTALLED_TEST = "1"
           node scripts/e2e/shortcuts.mjs --exe "$exe"
           if ($LASTEXITCODE) { throw "Windows dictation tests failed" }
           $speech = Join-Path $env:LOCALAPPDATA 'LocalWhisper\models\parakeet-tdt-0.6b-v2-gguf\parakeet-tdt-0.6b-v2-Q5_K_M.gguf'
@@ -81,3 +82,9 @@ jobs:
       - name: Run native tests
         if: ${{ !cancelled() }}
         run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib --tests
+      - name: Verify optional Qwen cleanup with a real sentence
+        run: |
+          $env:LOCALWHISPER_CLEANUP_MODEL = Join-Path $env:RUNNER_TEMP 'utter-cleanup-v2-q4_k_m.gguf'
+          Invoke-WebRequest -Uri 'https://github.com/Stroiko/utter/releases/download/cleanup-model-v2/utter-cleanup-v2-q4_k_m.gguf' -OutFile $env:LOCALWHISPER_CLEANUP_MODEL
+          if ((Get-FileHash $env:LOCALWHISPER_CLEANUP_MODEL).Hash -ne '0d6c9e0b22b1d1f619b915d80d13bcd249549257526e39f93374c865d1fd3f90') { throw 'Cleanup model mismatch' }
+          cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib server_formats_a_sentence -- --ignored

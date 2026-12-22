@@ -120,43 +120,49 @@ async function main() {
     const ready = await waitForLine(app, /ready in (\d+) ms/, READY_TIMEOUT_MS);
     check("app started in test mode", app.lines.some((l) => l.includes("TEST MODE")), ready.trim().replace(/^.*?(ready in)/, "$1"));
 
-    cdp = await connectCdp(port, 30_000);
-    const page = await findMainPage(cdp, 30_000);
-    // The new home editor must receive real dictation, including when the app itself is focused.
-    const finishSetup = page.getByRole("button", {name:"Done", exact:true});
-    if (await finishSetup.isVisible()) await finishSetup.click();
-    await page.locator("#practice-input").click();
-    await withClip(clips.none, currentWav, async () => {
-      await holdKeys({ keys: "Ctrl+Win", ms: HOLD_MS, title: "LocalWhisper", pid: app.pid, what: "trying the Home editor" });
-      await page.waitForFunction(() => document.querySelector("#practice-input").value.toLowerCase().includes("weather"), null, {timeout: PASTE_TIMEOUT_MS});
-    });
-    check("speech appears in the LocalWhisper editor", true);
-    await page.getByRole("button", { name: "Style", exact: true }).click();
-    await page.getByRole("tab", { name: "Email" }).click();
-    await page.getByRole("radio", { name: /Formal/ }).click();
-    check("Formal email style is saved", (await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("style_get"))).email === "formal");
-    await page.getByText("Settings", { exact: true }).first().click();
-    if (process.env.CI) {
-      await page.locator("#smart-formatting").click();
-      await page.waitForFunction(async () => {
-        const status = await window.__TAURI_INTERNALS__.invoke("formatting_status");
-        if (status.model.kind === "error") throw new Error(status.model.message);
-        return status.enabled && status.model.kind === "running";
-      }, null, {timeout: 120_000, polling: 500});
-      check("optional model downloads and starts from the installed app", true);
-      await page.locator("#smart-formatting").click();
+    // Production WebView2 doesn't expose a debugging endpoint. Exercise the
+    // installed binary through the keyboard and an external test editor only.
+    const installed = process.env.LW_INSTALLED_TEST === "1";
+    let page;
+    if (!installed) {
+      cdp = await connectCdp(port, 30_000);
+      page = await findMainPage(cdp, 30_000);
+      // The new home editor must receive real dictation, including when the app itself is focused.
+      const finishSetup = page.getByRole("button", {name:"Done", exact:true});
+      if (await finishSetup.isVisible()) await finishSetup.click();
+      await page.locator("#practice-input").click();
+      await withClip(clips.none, currentWav, async () => {
+        await holdKeys({ keys: "Ctrl+Win", ms: HOLD_MS, title: "LocalWhisper", pid: app.pid, what: "trying the Home editor" });
+        await page.waitForFunction(() => document.querySelector("#practice-input").value.toLowerCase().includes("weather"), null, {timeout: PASTE_TIMEOUT_MS});
+      });
+      check("speech appears in the LocalWhisper editor", true);
+      await page.getByRole("button", { name: "Style", exact: true }).click();
+      await page.getByRole("tab", { name: "Email" }).click();
+      await page.getByRole("radio", { name: /Formal/ }).click();
+      check("Formal email style is saved", (await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("style_get"))).email === "formal");
+      await page.getByText("Settings", { exact: true }).first().click();
+      if (process.env.CI) {
+        await page.locator("#smart-formatting").click();
+        await page.waitForFunction(async () => {
+          const status = await window.__TAURI_INTERNALS__.invoke("formatting_status");
+          if (status.model.kind === "error") throw new Error(status.model.message);
+          return status.enabled && status.model.kind === "running";
+        }, null, {timeout: 120_000, polling: 500});
+        check("optional model downloads and starts from the installed app", true);
+        await page.locator("#smart-formatting").click();
+      }
+      await page.getByRole("radio", {name:"Liquid Glass",exact:true}).click();
+      await page.locator('html[data-finish="liquid_glass"]').waitFor();
+      check("Liquid Glass is applied", true);
+      await page.getByRole("radio", {name:"Cream",exact:true}).click();
+      await page.locator('html[data-finish="flat"]').waitFor();
+      await page.getByRole("button", { name: "Change" }).first().click();
+      await page.locator(".shortcuts-dialog").waitFor({ timeout: 10_000 });
+      check("shortcuts start as the defaults", show(await shortcutKeys(page)) === show({ push_to_talk: ["Ctrl", "Win"], hands_free: ["Ctrl", "Win", "Space"], paste_last: ["Alt", "Shift", "Z"] }), show(await shortcutKeys(page)));
+
+      await shot(page, "1-defaults");
+
     }
-    await page.getByRole("radio", {name:"Liquid Glass",exact:true}).click();
-    await page.locator('html[data-finish="liquid_glass"]').waitFor();
-    check("Liquid Glass is applied", true);
-    await page.getByRole("radio", {name:"Cream",exact:true}).click();
-    await page.locator('html[data-finish="flat"]').waitFor();
-    await page.getByRole("button", { name: "Change" }).first().click();
-    await page.locator(".shortcuts-dialog").waitFor({ timeout: 10_000 });
-    check("shortcuts start as the defaults", show(await shortcutKeys(page)) === show({ push_to_talk: ["Ctrl", "Win"], hands_free: ["Ctrl", "Win", "Space"], paste_last: ["Alt", "Shift", "Z"] }), show(await shortcutKeys(page)));
-
-    await shot(page, "1-defaults");
-
     edgeBrowser = await chromium.launch({ channel: "msedge", headless: false });
     const edge = await edgeBrowser.newPage({ viewport: null });
     await edge.goto(pathToFileURL(TARGETS).href);
@@ -170,41 +176,50 @@ async function main() {
     await dictate(ctx, "hold Ctrl+Win dictates", { keys: "Ctrl+Win", clip: "none", expect: (r) => r.value.includes("weather") });
     await handsFree(ctx);
 
-    section("A new push-to-talk shortcut");
-    await record(ctx, "push_to_talk", "Ctrl+Alt");
-    const keys = await shortcutKeys(page);
-    check("recorded Ctrl + Alt for push to talk", show(keys.push_to_talk) === show(["Ctrl", "Alt"]), show(keys.push_to_talk));
-    await shot(page, "3-ctrl-alt-saved");
-    check("the app saved it", app.lines.some((l) => /shortcuts: PushToTalk set to Ctrl\+Alt/.test(l)));
-    await dictate(ctx, "hold Ctrl+Alt dictates", { keys: "Ctrl+Alt", clip: "none", expect: (r) => r.value.includes("weather") });
-    await nothingHappens(ctx, "the old Ctrl+Win no longer dictates", "Ctrl+Win");
+    if (installed) {
+      await dictate(ctx, "Paste last repeats the transcript in Edge", {
+        keys:"Alt+Shift+Z", ms:250, expect: (r) => r.value.toLowerCase().includes("weather")
+      });
+      await dictate(ctx, "speech appears in a rich text editor", {
+        keys:"Ctrl+Win", clip:"none", target:"#rich", expect: (r) => r.text.toLowerCase().includes("weather")
+      });
+    } else {
+      section("A new push-to-talk shortcut");
+      await record(ctx, "push_to_talk", "Ctrl+Alt");
+      const keys = await shortcutKeys(page);
+      check("recorded Ctrl + Alt for push to talk", show(keys.push_to_talk) === show(["Ctrl", "Alt"]), show(keys.push_to_talk));
+      await shot(page, "3-ctrl-alt-saved");
+      check("the app saved it", app.lines.some((l) => /shortcuts: PushToTalk set to Ctrl\+Alt/.test(l)));
+      await dictate(ctx, "hold Ctrl+Alt dictates", { keys: "Ctrl+Alt", clip: "none", expect: (r) => r.value.includes("weather") });
+      await nothingHappens(ctx, "the old Ctrl+Win no longer dictates", "Ctrl+Win");
 
-    section("Refused and cancelled recordings");
-    await record(ctx, "paste_last", "Ctrl+Alt");
-    const problem = await rowFor(page, "Paste last transcript").locator(".shortcut-problem").innerText().catch(() => "");
-    check("a shortcut already in use is refused, with a reason", /Push to talk/.test(problem), show(problem));
-    await shot(page, "4-refused");
-    check("the refused shortcut is unchanged", show((await shortcutKeys(page)).paste_last) === show(["Alt", "Shift", "Z"]));
-    await record(ctx, "hands_free", "Esc");
-    const escProblem = await rowFor(page, "Hands-free").locator(".shortcut-problem").count();
-    check(
-      "Esc cancels a recording (no error shown) and keeps the dialog open",
-      show((await shortcutKeys(page)).hands_free) === show(["Ctrl", "Win", "Space"]) && escProblem === 0 && (await page.locator(".shortcuts-dialog").isVisible()),
-      escProblem ? "the dialog treated Esc as a shortcut and refused it" : "",
-    );
+      section("Refused and cancelled recordings");
+      await record(ctx, "paste_last", "Ctrl+Alt");
+      const problem = await rowFor(page, "Paste last transcript").locator(".shortcut-problem").innerText().catch(() => "");
+      check("a shortcut already in use is refused, with a reason", /Push to talk/.test(problem), show(problem));
+      await shot(page, "4-refused");
+      check("the refused shortcut is unchanged", show((await shortcutKeys(page)).paste_last) === show(["Alt", "Shift", "Z"]));
+      await record(ctx, "hands_free", "Esc");
+      const escProblem = await rowFor(page, "Hands-free").locator(".shortcut-problem").count();
+      check(
+        "Esc cancels a recording (no error shown) and keeps the dialog open",
+        show((await shortcutKeys(page)).hands_free) === show(["Ctrl", "Win", "Space"]) && escProblem === 0 && (await page.locator(".shortcuts-dialog").isVisible()),
+        escProblem ? "the dialog treated Esc as a shortcut and refused it" : "",
+      );
 
-    section("Paste last transcript");
-    const last = await dictate(ctx, "dictate a sentence to paste again", { keys: "Ctrl+Alt", clip: "none", expect: (r) => r.value.includes("weather") });
-    await dictate(ctx, "Alt+Shift+Z pastes it again, and types no Z", { keys: "Alt+Shift+Z", ms: 250, expect: (r) => r.value === last.value });
-    await page.evaluate((s) => window.__TAURI_INTERNALS__.invoke("snippets_add", { trigger: s.trigger, doc: s.doc }), SNIPPET);
-    await dictate(ctx, "a formatted snippet arrives bold", { keys: "Ctrl+Alt", clip: "alone", target: "#rich", expect: (r) => BOLD_KEVIN.test(r.html) });
-    await dictate(ctx, "Alt+Shift+Z keeps the snippet's formatting", { keys: "Alt+Shift+Z", ms: 250, target: "#rich", expect: (r) => BOLD_KEVIN.test(r.html) });
+      section("Paste last transcript");
+      const last = await dictate(ctx, "dictate a sentence to paste again", { keys: "Ctrl+Alt", clip: "none", expect: (r) => r.value.includes("weather") });
+      await dictate(ctx, "Alt+Shift+Z pastes it again, and types no Z", { keys: "Alt+Shift+Z", ms: 250, expect: (r) => r.value === last.value });
+      await page.evaluate((s) => window.__TAURI_INTERNALS__.invoke("snippets_add", { trigger: s.trigger, doc: s.doc }), SNIPPET);
+      await dictate(ctx, "a formatted snippet arrives bold", { keys: "Ctrl+Alt", clip: "alone", target: "#rich", expect: (r) => BOLD_KEVIN.test(r.html) });
+      await dictate(ctx, "Alt+Shift+Z keeps the snippet's formatting", { keys: "Alt+Shift+Z", ms: 250, target: "#rich", expect: (r) => BOLD_KEVIN.test(r.html) });
 
-    section("Reset");
-    await rowFor(page, "Push to talk").locator(".shortcut-reset").click();
-    await sleep(500);
-    check("Reset puts push to talk back to Ctrl + Win", show((await shortcutKeys(page)).push_to_talk) === show(["Ctrl", "Win"]));
-    await dictate(ctx, "hold Ctrl+Win dictates again", { keys: "Ctrl+Win", clip: "none", expect: (r) => r.value.includes("weather") });
+      section("Reset");
+      await rowFor(page, "Push to talk").locator(".shortcut-reset").click();
+      await sleep(500);
+      check("Reset puts push to talk back to Ctrl + Win", show((await shortcutKeys(page)).push_to_talk) === show(["Ctrl", "Win"]));
+      await dictate(ctx, "hold Ctrl+Win dictates again", { keys: "Ctrl+Win", clip: "none", expect: (r) => r.value.includes("weather") });
+    }
   } catch (e) {
     if (e instanceof StopRun) console.log(`\nStopping early: ${e.message}`);
     else check("run finished", false, e.message);
@@ -387,7 +402,7 @@ function startApp({ port, currentWav, dataDir, webviewDir }) {
     LOCALWHISPER_DATA_DIR: dataDir,
     LOCALWHISPER_TEST_AUDIO: currentWav,
     RUST_LOG: "info,localwhisper_lib=debug,transcribe_cpp=error",
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: process.env.LW_INSTALLED_TEST === "1" ? "" : `--remote-debugging-port=${port}`,
     // Its own WebView2 profile: WebView2 refuses to start a second browser process on a profile
     // already in use (by the installed LocalWhisper) with different browser arguments.
     WEBVIEW2_USER_DATA_FOLDER: webviewDir,

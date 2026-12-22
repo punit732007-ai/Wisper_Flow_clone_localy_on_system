@@ -319,7 +319,7 @@ export interface CopyCardData {
   id: number;
   text: string;
   /** no_text_field: nothing was pasted. on_clipboard: it's already on the clipboard. */
-  reason: "no_text_field" | "on_clipboard";
+  reason: "no_text_field" | "on_clipboard" | "clipboard_changed";
 }
 
 export const copyCards = {

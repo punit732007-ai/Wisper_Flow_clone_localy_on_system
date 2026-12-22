@@ -34,6 +34,8 @@ pub enum PasteOutcome {
     LeftOnClipboard,
     /// Nothing that takes text had focus, so no paste was sent and the clipboard is untouched.
     NoTextField,
+    /// Another clipboard write superseded the transcript before SendInput.
+    ClipboardChanged,
 }
 
 /// What to paste: plain text, optionally with an HTML version of it.
@@ -55,6 +57,8 @@ pub trait Clipboard {
     fn set_text(&mut self, s: &str) -> anyhow::Result<()>;
     /// Both formats at once: apps that take formatting read `html`, the rest read `plain`.
     fn set_html(&mut self, html: &str, plain: &str) -> anyhow::Result<()>;
+    /// Used to avoid replacing anything the user copied during a paste.
+    fn sequence(&self) -> u32 { 0 }
     /// Puts back text the user had on the clipboard, exactly as it was read.
     fn restore_text(&mut self, s: &str) -> anyhow::Result<()> {
         self.set_text(s)
@@ -110,6 +114,7 @@ impl<C: Clipboard + Send, K: KeySender + Send> Paster for ClipboardPaster<C, K> 
         }
         log::debug!("step: clipboard set");
 
+        let sequence = self.clipboard.sequence();
         // Holding Win while we send Ctrl+V would open clipboard history instead of pasting.
         if !self.keys.wait_for_modifiers_released() {
             log::warn!("hotkey modifiers still held; transcript left on clipboard");
@@ -123,6 +128,10 @@ impl<C: Clipboard + Send, K: KeySender + Send> Paster for ClipboardPaster<C, K> 
             log::warn!("focus moved to another window ({taker}); transcript left on clipboard");
             return Ok(PasteOutcome::LeftOnClipboard);
         }
+        if self.clipboard.sequence() != sequence {
+            // Never paste a newly copied item instead of the dictation.
+            return Ok(PasteOutcome::ClipboardChanged);
+        }
         let combo = target.process_name.as_deref().map(combo_for).unwrap_or(PasteCombo::CtrlV);
         if !self.keys.send(combo) {
             log::warn!("paste keystroke was blocked; transcript left on clipboard");
@@ -130,7 +139,9 @@ impl<C: Clipboard + Send, K: KeySender + Send> Paster for ClipboardPaster<C, K> 
         }
         if let Some(prev) = previous {
             std::thread::sleep(self.restore_delay);
-            self.clipboard.restore_text(&prev)?;
+            if self.clipboard.sequence() == sequence {
+                self.clipboard.restore_text(&prev)?;
+            }
         }
         Ok(PasteOutcome::Pasted)
     }
@@ -152,6 +163,9 @@ impl SystemClipboard {
 }
 
 impl Clipboard for SystemClipboard {
+    fn sequence(&self) -> u32 {
+        unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() }
+    }
     fn get_text(&mut self) -> Option<String> {
         self.0.get_text().ok()
     }
@@ -305,6 +319,27 @@ mod tests {
 
     fn paster(prev: Option<&str>) -> (ClipboardPaster<FakeClipboard, FakeKeys>, Log) {
         paster_with(prev, |_| {})
+    }
+
+    #[test]
+    fn copying_during_a_paste_never_sends_or_overwrites_the_new_item() {
+        struct Changed(std::cell::Cell<u32>, u32);
+        impl Clipboard for Changed {
+            fn get_text(&mut self) -> Option<String> { Some("old".into()) }
+            fn set_text(&mut self, _: &str) -> anyhow::Result<()> { Ok(()) }
+            fn set_html(&mut self, _: &str, _: &str) -> anyhow::Result<()> { unreachable!() }
+            fn sequence(&self) -> u32 {
+                self.0.set(self.0.get() + 1);
+                u32::from(self.0.get() >= self.1)
+            }
+            fn restore_text(&mut self, _: &str) -> anyhow::Result<()> { panic!("overwrote a newer copy") }
+        }
+        for (change_at, expected) in [(2, PasteOutcome::ClipboardChanged), (3, PasteOutcome::Pasted)] {
+            let (p, log) = paster(None);
+            let mut guard = ClipboardPaster::new(Changed(0.into(), change_at), p.keys, Duration::ZERO);
+            assert_eq!(guard.paste(&Payload::plain("hi"), &target("notepad.exe")).unwrap(), expected);
+            assert_eq!(log.lock().unwrap().len(), if change_at == 2 { 0 } else { 1 });
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@ pub enum Reason {
     NoTextField,
     /// The paste may not have landed; the text is already on the clipboard.
     OnClipboard,
+    ClipboardChanged,
 }
 
 impl Reason {
@@ -33,6 +34,7 @@ impl Reason {
     pub fn for_outcome(outcome: PasteOutcome) -> Option<Self> {
         match outcome {
             PasteOutcome::Pasted => None,
+            PasteOutcome::ClipboardChanged => Some(Self::ClipboardChanged),
             PasteOutcome::NoTextField => Some(Self::NoTextField),
             PasteOutcome::LeftOnClipboard => Some(Self::OnClipboard),
         }

@@ -65,6 +65,8 @@ export function CopyCard() {
     >
       <p className="copycard-text">{card.text}</p>
       <div className="copycard-foot">
+        <small>{card.reason === "on_clipboard" ? "Press Ctrl + V to paste" :
+          card.reason === "clipboard_changed" ? "Clipboard changed" : "No text field selected"}</small>
         <button
           type="button"
           className="copycard-copy"

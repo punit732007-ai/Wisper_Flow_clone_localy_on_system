@@ -153,8 +153,7 @@ mod tests {
     impl Fake {
         fn at(exe: &str) -> Self {
             let f = Fake::default();
-            set(&f, true).unwrap();
-        *f.exe.borrow_mut() = exe.into();
+            *f.exe.borrow_mut() = exe.into();
             f
         }
         /// What the uninstaller does: the Run value goes, the choice stays.
@@ -201,6 +200,7 @@ mod tests {
         let f = Fake::at("C:/LocalWhisper/localwhisper.exe");
         on_start(&f, true).unwrap();
         assert!(!is_on(&f).unwrap());
+        assert_eq!(f.choice.get(), Some(false));
     }
 
     #[test]

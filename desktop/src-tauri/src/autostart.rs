@@ -1,7 +1,4 @@
-//! Start with Windows. On by default: the first time the installed app runs for a Windows user,
-//! LocalWhisper adds itself to that user's sign-in programs. After that the user's choice stands, whether
-//! made in Settings or in Task Manager's Startup apps.
-//!
+//! Windows startup is opt-in. Remember the choice across upgrades.
 //! Everything lives in this user's registry (HKCU), never the all-users key: the Run value itself,
 //! and the user's choice (on or off). Uninstalling removes the Run value (windows/hooks.nsh) but
 //! keeps the choice, so an upgrade or reinstall restores the entry only if the user had it on.
@@ -26,22 +23,12 @@ pub trait StartupEntry {
     fn save_choice(&self, on: bool) -> anyhow::Result<()>;
 }
 
-/// At each start of the installed app. The first time for this Windows user the choice becomes
-/// "on". While it's on, the entry is (re)written to point at this exe, which also restores it
-/// after an uninstall-and-reinstall upgrade; a Task Manager "disabled" is left alone. Dev builds
-/// and test copies (`installed` false) never touch it, so no exe in `target/` or a temp folder is
-/// ever registered.
+/// Refresh the saved path for users who enabled startup. Dev builds never register.
 pub fn on_start(entry: &dyn StartupEntry, installed: bool) -> anyhow::Result<()> {
     if !installed {
         return Ok(());
     }
-    let on = match entry.choice()? {
-        Some(on) => on,
-        None => {
-            log::info!("autostart: on by default");
-            true
-        }
-    };
+    let on = entry.choice()?.unwrap_or(false);
     if on {
         entry.write()?;
     }
@@ -166,7 +153,8 @@ mod tests {
     impl Fake {
         fn at(exe: &str) -> Self {
             let f = Fake::default();
-            *f.exe.borrow_mut() = exe.into();
+            set(&f, true).unwrap();
+        *f.exe.borrow_mut() = exe.into();
             f
         }
         /// What the uninstaller does: the Run value goes, the choice stays.
@@ -209,10 +197,10 @@ mod tests {
     }
 
     #[test]
-    fn the_first_installed_run_turns_it_on() {
+    fn the_first_installed_run_is_opt_in() {
         let f = Fake::at("C:/LocalWhisper/localwhisper.exe");
         on_start(&f, true).unwrap();
-        assert!(is_on(&f).unwrap());
+        assert!(!is_on(&f).unwrap());
     }
 
     #[test]
@@ -228,6 +216,7 @@ mod tests {
     fn an_upgrade_that_uninstalls_first_keeps_the_choice() {
         let on = Fake::at("C:/LocalWhisper/localwhisper.exe");
         on_start(&on, true).unwrap();
+        set(&on, true).unwrap();
         on.uninstall();
         on_start(&on, true).unwrap();
         assert!(is_on(&on).unwrap(), "on comes back after the reinstall");
@@ -249,16 +238,17 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_default_is_tried_again_next_run() {
-        let broken = Fake { broken: true, ..Fake::at("x") };
+    fn a_failed_refresh_preserves_the_choice() {
+        let broken = Fake { broken: true, choice: std::cell::Cell::new(Some(true)), ..Fake::at("x") };
         assert!(on_start(&broken, true).is_err());
-        assert_eq!(broken.choice.get(), None);
+        assert_eq!(broken.choice.get(), Some(true));
     }
 
     #[test]
     fn each_start_points_the_entry_at_the_running_exe() {
         let f = Fake::at("C:/Temp/localwhisper.exe");
         on_start(&f, true).unwrap();
+        set(&f, true).unwrap();
         *f.exe.borrow_mut() = "C:/Program Files/LocalWhisper/localwhisper.exe".into();
         on_start(&f, true).unwrap();
         assert_eq!(f.run.borrow().as_deref(), Some("C:/Program Files/LocalWhisper/localwhisper.exe"));
@@ -268,6 +258,7 @@ mod tests {
     fn a_task_manager_off_is_respected() {
         let f = Fake::at("C:/LocalWhisper/localwhisper.exe");
         on_start(&f, true).unwrap();
+        set(&f, true).unwrap();
         f.disabled_in_task_manager.set(true);
         on_start(&f, true).unwrap();
         assert!(!is_on(&f).unwrap(), "starting LocalWhisper doesn't undo Task Manager");

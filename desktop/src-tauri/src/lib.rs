@@ -71,7 +71,7 @@ pub fn run() {
             }
             let in_tray = autostart::launched_at_login(std::env::args()) && tray::present(&handle);
             app.manage(tray::StartsInTray(in_tray));
-            // Start with Windows is on by default. A failure only costs the default; Settings can still turn it on.
+            // Refresh the sign-in entry only for users who chose it.
             if let Err(e) = autostart::on_start(&autostart::RunKey, autostart::installed()) {
                 log::warn!("autostart: couldn't update the sign-in entry: {e:#}");
             }
@@ -106,7 +106,7 @@ pub fn run() {
             app.manage(formatting.clone());
             formatting.resume();
             let formatter = formatting.formatter();
-            // The speech model: downloaded on the first run, from LocalWhisper's own release.
+            // The speech model: downloaded on the first run, from Stroiko's Utter release.
             let events = handle.clone();
             let speech = speech_model::SpeechModel::new(Box::new(move |state| {
                 let _ = events.emit("localwhisper://speech-model", state);
@@ -197,6 +197,7 @@ pub fn run() {
             commands::theme_get,
             commands::theme_set,
             commands::speech_model_status,
+            hotkey::shortcuts_ready,
             commands::speech_model_download,
             commands::formatting_status,
             commands::formatting_set_enabled,
@@ -312,6 +313,7 @@ fn dictation_loop(
         }
     })?;
     hotkey::spawn_hook(hotkey_tx, store.shortcuts(), test_audio.is_some())?;
+    let _ = app.emit("localwhisper://ready", ());
     log::info!("ready in {} ms; hold {} to dictate", t0.elapsed().as_millis(), store.shortcuts().push_to_talk.labels().join("+"));
 
     let audio_dir = audio_dir();
@@ -428,7 +430,12 @@ fn paste_last<R: audio::Recorder, T: asr::Transcriber, P: paste::Paster>(
                 copy_card::show(app, &text, reason);
             }
         }
-        Err(e) => log::warn!("paste last: {e:#}"),
+        Err(e) => {
+            log::warn!("paste last: {e:#}");
+            if matches!(dictation.state(), pipeline::State::Idle) {
+                copy_card::show(app, &text, copy_card::Reason::ClipboardUnavailable);
+            }
+        }
     }
 }
 

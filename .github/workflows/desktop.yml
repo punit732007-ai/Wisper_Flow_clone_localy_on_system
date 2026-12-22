@@ -45,8 +45,8 @@ jobs:
           if ($LASTEXITCODE) { throw "Cargo dependencies failed" }
           pnpm exec tauri build --bundles nsis
           if ($LASTEXITCODE) { throw "Bundle failed" }
-      - name: Run native tests
-        run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib --tests
+      - name: Test setup, writing styles and theme switching
+        run: pnpm test:desktop
       - name: Package verified installer
         run: |
           $file = Get-Item src-tauri/target/release/bundle/nsis/LocalWhisper_5.0.0_x64-setup.exe
@@ -61,8 +61,23 @@ jobs:
           path: |
             desktop/src-tauri/target/release/bundle/nsis/LocalWhisper_5.0.0_x64-setup.exe
             desktop/SHA256SUMS.txt
-      - name: Exercise real dictation into Edge with synthetic speech
-        timeout-minutes: 6
+      - name: Install the packaged app on the clean Windows runner
         run: |
-          ./scripts/fetch-model.ps1
-          pnpm e2e:shortcuts --exe src-tauri/target/release/localwhisper.exe
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/LocalWhisper_5.0.0_x64-setup.exe
+          $install = Join-Path $env:RUNNER_TEMP "LocalWhisperTest"
+          $result = Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$install" -WindowStyle Hidden -PassThru -Wait
+          if ($result.ExitCode -ne 0) { throw "Failed to install" }
+          foreach ($file in @("localwhisper.exe", "llama/llama-server.exe", "msvcp140.dll", "licenses/Utter-MIT.txt")) {
+            if (!(Test-Path (Join-Path $install $file))) { throw "Missing $file" }
+          }
+      - name: Exercise real dictation into Edge with synthetic speech
+        timeout-minutes: 9
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP "LocalWhisperTest/localwhisper.exe"
+          node scripts/e2e/shortcuts.mjs --exe "$exe"
+          if ($LASTEXITCODE) { throw "Windows dictation tests failed" }
+          $speech = Join-Path $env:LOCALAPPDATA 'LocalWhisper\models\parakeet-tdt-0.6b-v2-gguf\parakeet-tdt-0.6b-v2-Q5_K_M.gguf'
+          if ((Get-FileHash $speech).Hash -ne "dfa904520b95451599683613fea47766c378c5fdf5d8cddf48151226b6eaec85") { throw "Speech model mismatch" }
+      - name: Run native tests
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --release --manifest-path src-tauri/Cargo.toml --lib --tests

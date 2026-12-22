@@ -22,6 +22,7 @@ function Swatches({ colors }: { colors: (string | null)[] }) {
 export function Appearance() {
   const [state, setState] = useState<ThemeState | null>(null);
   const [custom, setCustom] = useState<Extract<Theme, { kind: "custom" }> | null>(null);
+  const [all, setAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<number | undefined>(undefined);
 
@@ -68,8 +69,16 @@ export function Appearance() {
   return (
     <>
       <h2 className="settings-section">Appearance</h2>
+      <div className="theme-heading">
+        <span>{current.kind === "custom" ? "Custom" : state.presets.find(isPreset)?.name}</span>
+        <button className="btn-quiet" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : "Browse all " + state.presets.length + " themes"}
+        </button>
+      </div>
       <div className="theme-grid" role="radiogroup" aria-label="Theme">
-        {state.presets.map((p) => (
+        {state.presets.filter((p, i) =>
+          all || i < 4 || ["minimalism", "liquid_glass", "glassmorphism"].includes(p.id) || isPreset(p)
+        ).map((p) => (
           <button
             key={p.id}
             type="button"

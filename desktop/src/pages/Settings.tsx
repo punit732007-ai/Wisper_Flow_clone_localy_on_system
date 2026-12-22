@@ -91,8 +91,6 @@ export function Settings() {
 
       <Shortcuts />
 
-      <Appearance />
-
       <Formatting />
       <div className="setting">
         <div>
@@ -264,7 +262,9 @@ export function Settings() {
         </p>
       )}
 
+      <Appearance />
       <Updates />
+      <p className="setting-help">Based on Utter 0.1.3 by Stroiko (MIT). Model credits and licenses are in the installation folder.</p>
     </section>
   );
 }

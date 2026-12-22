@@ -4,6 +4,9 @@ import { autostart, onThemeChanged, themes, type ThemeTokens } from "./api";
 /** Sets the theme's colours on this window. styles.css keeps Cream as the fallback. */
 export function applyTokens(tokens: ThemeTokens) {
   const root = document.documentElement.style;
+  const finish = tokens.find(([k]) => k === "--finish")?.[1];
+  if (finish) document.documentElement.dataset.finish = finish;
+  else delete document.documentElement.dataset.finish;
   for (const [name, value] of tokens) root.setProperty(name, value);
 }
 

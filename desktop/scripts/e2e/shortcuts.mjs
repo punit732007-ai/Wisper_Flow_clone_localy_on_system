@@ -122,7 +122,35 @@ async function main() {
 
     cdp = await connectCdp(port, 30_000);
     const page = await findMainPage(cdp, 30_000);
+    // The new home editor must receive real dictation, including when the app itself is focused.
+    const finishSetup = page.getByRole("button", {name:"Done", exact:true});
+    if (await finishSetup.isVisible()) await finishSetup.click();
+    await page.locator("#practice-input").click();
+    await withClip(clips.none, currentWav, async () => {
+      await holdKeys({ keys: "Ctrl+Win", ms: HOLD_MS, title: "LocalWhisper", pid: app.pid, what: "trying the Home editor" });
+      await page.waitForFunction(() => document.querySelector("#practice-input").value.toLowerCase().includes("weather"), null, {timeout: PASTE_TIMEOUT_MS});
+    });
+    check("speech appears in the LocalWhisper editor", true);
+    await page.getByRole("button", { name: "Style", exact: true }).click();
+    await page.getByRole("tab", { name: "Email" }).click();
+    await page.getByRole("radio", { name: /Formal/ }).click();
+    check("Formal email style is saved", (await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("style_get"))).email === "formal");
     await page.getByText("Settings", { exact: true }).first().click();
+    if (process.env.CI) {
+      await page.locator("#smart-formatting").click();
+      await page.waitForFunction(async () => {
+        const status = await window.__TAURI_INTERNALS__.invoke("formatting_status");
+        if (status.model.kind === "error") throw new Error(status.model.message);
+        return status.enabled && status.model.kind === "running";
+      }, null, {timeout: 120_000, polling: 500});
+      check("optional model downloads and starts from the installed app", true);
+      await page.locator("#smart-formatting").click();
+    }
+    await page.getByRole("radio", {name:"Liquid Glass",exact:true}).click();
+    await page.locator('html[data-finish="liquid_glass"]').waitFor();
+    check("Liquid Glass is applied", true);
+    await page.getByRole("radio", {name:"Cream",exact:true}).click();
+    await page.locator('html[data-finish="flat"]').waitFor();
     await page.getByRole("button", { name: "Change" }).first().click();
     await page.locator(".shortcuts-dialog").waitFor({ timeout: 10_000 });
     check("shortcuts start as the defaults", show(await shortcutKeys(page)) === show({ push_to_talk: ["Ctrl", "Win"], hands_free: ["Ctrl", "Win", "Space"], paste_last: ["Alt", "Shift", "Z"] }), show(await shortcutKeys(page)));

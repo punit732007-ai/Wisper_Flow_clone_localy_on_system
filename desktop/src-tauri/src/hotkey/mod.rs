@@ -56,6 +56,14 @@ pub const TEST_KEY_TAG: usize = 0x5554_5452;
 /// outside `STATE` so the hook can skip an injected event without touching the lock.
 static ACCEPT_INJECTED: AtomicBool = AtomicBool::new(false);
 
+/// A downloaded model is not sufficient. Shortcuts work only after the hook is installed.
+static READY: AtomicBool = AtomicBool::new(false);
+
+#[tauri::command]
+pub fn shortcuts_ready() -> bool {
+    READY.load(Ordering::Acquire)
+}
+
 /// Installs the hook on a dedicated thread, using `shortcuts`. Dictation and paste-last events are
 /// sent on `tx`; `InjectMaskKey` is handled inside the hook and never sent.
 ///
@@ -71,6 +79,7 @@ pub fn spawn_hook(tx: Sender<HotkeyEvent>, shortcuts: Shortcuts, accept_injected
     std::thread::Builder::new().name("utter-hotkey".into()).spawn(move || unsafe {
         match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) {
             Ok(_) => {
+                READY.store(true, Ordering::Release);
                 let _ = ready_tx.send(Ok(()));
             }
             Err(e) => {
@@ -84,6 +93,7 @@ pub fn spawn_hook(tx: Sender<HotkeyEvent>, shortcuts: Shortcuts, accept_injected
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        READY.store(false, Ordering::Release);
     })?;
     ready_rx
         .recv()

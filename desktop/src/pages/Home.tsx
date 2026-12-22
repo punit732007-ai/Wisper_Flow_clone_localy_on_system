@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { history, onDictation, onDictionaryChanged, type HistoryEntry, type Stats } from "../lib/api";
 import { HistoryRow } from "../components/HistoryRow";
+import { Practice } from "../components/Practice";
 import { StatsPanel } from "../components/StatsPanel";
 
 function dayKey(unix: number): string {
@@ -92,9 +93,10 @@ export function Home({ onMarkForTesting }: Props) {
     <section className="page home">
       <div className="home-main">
         <header className="page-head">
-          <h1>Welcome back</h1>
+          <h1>Dictation</h1>
         </header>
 
+        <Practice />
         <div className="search">
           <label htmlFor="history-search" className="visually-hidden">
             Search your dictations
@@ -125,7 +127,7 @@ export function Home({ onMarkForTesting }: Props) {
             {search.trim() ? (
               <p>No dictations match “{search.trim()}”.</p>
             ) : (
-              <p>Hold Ctrl + Win and speak. Your dictations show up here, and they stay on this PC.</p>
+              <p>Your dictation history will appear here. It stays on this PC.</p>
             )}
           </div>
         ) : (

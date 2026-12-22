@@ -450,6 +450,8 @@ input {
 }
 
 .search svg {
+  z-index: 1;
+  pointer-events: none;
   position: absolute;
   left: 12px;
   top: 50%;
@@ -1240,7 +1242,7 @@ body.indicator-body #root {
   height: 100%;
   box-sizing: border-box;
   border-radius: 999px;
-  /* Fixed dark look whatever the theme: it floats over other apps. */
+  /* A tinted dark base keeps the level visible above light and dark apps. */
   background: rgba(21, 19, 27, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
@@ -1268,7 +1270,7 @@ body.indicator-body #root {
   width: 3px;
   height: 3px;
   border-radius: 1.5px;
-  background: linear-gradient(#f7c66b, #eaa838);
+  background: linear-gradient(color-mix(in srgb, var(--honey) 56%, white), color-mix(in srgb, var(--honey) 80%, white));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2134,4 +2136,102 @@ body.copycard-body #root {
   display: flex;
   flex-shrink: 0;
   gap: 8px;
+}
+
+/* Dictation and first-run downloads */
+.wordmark { font-size: 18px; white-space: nowrap; }
+.home-main { min-width: 0; }
+.practice {
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+}
+.practice label { font-weight: 650; font-size: var(--step-1); }
+.practice p, .practice-actions, .model-status, .copycard-foot small {
+  font-size: var(--step--1);
+  margin: 0;
+  color: var(--muted);
+}
+.practice textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 94px;
+  padding: 13px 15px;
+  resize: vertical;
+  color: var(--text);
+  font: inherit;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 12px;
+}
+.practice textarea::placeholder { color: var(--muted); }
+.practice-actions, .model-line, .theme-heading, .copycard-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.practice-actions { min-height: 36px; }
+.theme-heading { max-width: 640px; margin-bottom: 12px; }
+.theme-card { text-align: left; overflow-wrap: anywhere; }
+.speech-model { max-width: 760px; padding: 18px 22px; gap: 8px; }
+.speech-model h2 { margin: 0 0 10px; font-size: 22px; }
+.speech-model .setting { margin-top: 10px; }
+.speech-model .formatting-model:empty { display: none; }
+.speech-model-row { font-size: var(--step--1); color: var(--muted); }
+.speech-model-row progress { accent-color: var(--honey); flex: 1; min-width: 40px; }
+.model-status { font-weight: 650; color: var(--honey-text); }
+.copycard-foot small { padding-left: 4px; }
+@media (max-width: 1030px) {
+  .main-body { padding-inline: 28px; }
+  .page.home { gap: 24px; }
+}
+@media (max-width: 880px) {
+  .page.home { grid-template-columns: minmax(0, 1fr); }
+  .stats { position: static; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-top: 0; }
+  .stat-value { font-size: var(--step-3); }
+}
+
+/* Glass finishes layer translucent surfaces over a fixed backdrop. */
+[data-finish="liquid_glass"] .shell {
+  background:
+    radial-gradient(ellipse at 10% 95%, #0a5263 0, transparent 49%),
+    radial-gradient(ellipse at 91% 12%, #214561 0, transparent 41%),
+    linear-gradient(135deg, #061321 12%, #063142 50%, #091628 84%);
+}
+[data-finish="glassmorphism"] .shell {
+  background: radial-gradient(circle at 15% 15%, #243965, transparent 52%),
+              radial-gradient(circle at 100% 90%, #342856, transparent 58%), var(--ink);
+}
+:is([data-finish="liquid_glass"], [data-finish="glassmorphism"]) .shell {
+  --line: #c9f5ff38;
+  --muted: #c1dae2;
+}
+:is([data-finish="liquid_glass"], [data-finish="glassmorphism"]) .sidebar {
+  background: color-mix(in srgb, var(--sidebar) 52%, transparent);
+  backdrop-filter: blur(28px) saturate(150%);
+}
+:is([data-finish="liquid_glass"], [data-finish="glassmorphism"])
+:is(.stat, .theme-card, .style-card, .practice textarea, .search input, .speech-model) {
+  backdrop-filter: blur(24px) saturate(140%);
+  background: color-mix(in srgb, var(--surface) 57%, transparent);
+}
+[data-finish="liquid_glass"] :is(.stat, .theme-card, .style-card, .practice textarea, .search input, .speech-model) {
+  border-radius: 18px;
+  background: linear-gradient(136deg, #d1ffff16, #8defef03 40%, #e3fbff0f), #02131a59;
+  box-shadow: inset 0 1px 0 #d6ffff45, inset 0 -1px 1px #8bedff22, 0 8px 18px #02131a30;
+}
+[data-finish="liquid_glass"] :is(.style-card,.theme-card)[aria-checked="true"] {
+  box-shadow: 0 0 0 2px var(--focus), inset 0 1px 0 #ffffff75;
+}
+[data-finish="minimalism"] :is(.stat, .theme-card, .style-card, .practice textarea, .search input, .nav-item) {
+  border-radius: 4px;
+}
+
+[data-finish="liquid_glass"] .indicator {
+  background: linear-gradient(155deg, #306573c9, #03151adb 55%, #124656d6);
+  border-color: #d9fcff77;
+  box-shadow: inset 0 1px 2px #ffffff80, inset 0 -2px 4px #00f2fe22, 0 5px 12px #05152766;
 }

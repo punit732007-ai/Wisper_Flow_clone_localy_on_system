@@ -36,6 +36,7 @@ pub enum PasteOutcome {
     NoTextField,
     /// Another clipboard write superseded the transcript before SendInput.
     ClipboardChanged,
+    ClipboardUnavailable,
 }
 
 /// What to paste: plain text, optionally with an HTML version of it.
@@ -140,7 +141,9 @@ impl<C: Clipboard + Send, K: KeySender + Send> Paster for ClipboardPaster<C, K> 
         if let Some(prev) = previous {
             std::thread::sleep(self.restore_delay);
             if self.clipboard.sequence() == sequence {
-                self.clipboard.restore_text(&prev)?;
+                if let Err(e) = self.clipboard.restore_text(&prev) {
+                    log::warn!("could not restore the previous clipboard: {e:#}");
+                }
             }
         }
         Ok(PasteOutcome::Pasted)

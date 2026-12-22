@@ -4,7 +4,7 @@
 # Model: NVIDIA Parakeet TDT 0.6B v2 (CC-BY-4.0), https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2
 # NVIDIA publishes a .nemo checkpoint; LocalWhisper runs the Q5_K_M GGUF conversion published by the
 # transcribe.cpp project (also CC-BY-4.0) at https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf,
-# re-hosted unchanged on LocalWhisper's GitHub release `speech-model-v1` and checked against a pinned SHA-256.
+# re-hosted unchanged on Stroiko's GitHub release `speech-model-v1` and checked against a pinned SHA-256.
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is very slow with the progress bar on

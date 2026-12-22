@@ -11,7 +11,8 @@
     "test:meter": "node --test scripts/test/*.test.mjs",
     "e2e:snippets": "node scripts/e2e/snippets.mjs",
     "e2e:snippets:ui": "node scripts/e2e/snippets.mjs --ui-only",
-    "e2e:shortcuts": "node scripts/e2e/shortcuts.mjs"
+    "e2e:shortcuts": "node scripts/e2e/shortcuts.mjs",
+    "test:desktop": "node scripts/test/desktop.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

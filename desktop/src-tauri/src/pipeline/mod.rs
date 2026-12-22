@@ -240,6 +240,7 @@ impl<R: Recorder, T: Transcriber, P: Paster> Dictation<R, T, P> {
         log::info!("mic: starting {} ms after key-down", at.elapsed().as_millis());
         if let Err(e) = self.recorder.start() {
             log::error!("could not start recording: {e:#}");
+            if let Some(listener) = &mut self.listener { listener("mic_error"); }
             return;
         }
         self.pieces = Pieces::default();
@@ -317,7 +318,11 @@ impl<R: Recorder, T: Transcriber, P: Paster> Dictation<R, T, P> {
             None => (Payload::plain(text), None),
         };
         log::debug!("step: snippets applied");
-        let outcome = self.paster.paste(&payload, target).map_err(|e| log::error!("paste: {e:#}")).ok()?;
+        // A temporarily busy clipboard must not throw away a successful transcription.
+        let outcome = self.paster.paste(&payload, target).unwrap_or_else(|e| {
+            log::warn!("clipboard unavailable: {e:#}");
+            PasteOutcome::ClipboardUnavailable
+        });
         Some(DictationResult {
             text: payload.plain,
             spoken,
@@ -709,6 +714,23 @@ mod tests {
         d.set_state_listener(Box::new(move |name| s.lock().unwrap().push(name)));
         hold(&mut d, None, 80);
         assert_eq!(*seen.lock().unwrap(), vec!["recording", "transcribing", "idle"]);
+    }
+
+    #[test]
+    fn unavailable_clipboard_preserves_the_transcript_for_manual_copy() {
+        struct Busy;
+        impl Paster for Busy {
+            fn paste(&mut self, _: &Payload, _: &Target) -> anyhow::Result<PasteOutcome> {
+                anyhow::bail!("clipboard busy")
+            }
+        }
+        let log: Log = Default::default();
+        let mut d = Dictation::new(FakeRecorder(log.clone()), FakeTranscriber(log, "Keep me."), Busy, Duration::ZERO);
+        d.on_ptt_down(tgt("notepad.exe"));
+        let result = d.on_ptt_up().unwrap();
+        assert_eq!(result.paste, PasteOutcome::ClipboardUnavailable);
+        assert!(!result.pasted);
+        assert_eq!(result.text, "Keep me.");
     }
 
     #[test]

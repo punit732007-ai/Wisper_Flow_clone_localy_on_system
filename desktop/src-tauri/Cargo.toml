@@ -44,7 +44,6 @@ windows-result = "0.4"
 codegen-units = 16
 lto = false
 opt-level = 3
-panic = "abort"
 strip = true
 
 

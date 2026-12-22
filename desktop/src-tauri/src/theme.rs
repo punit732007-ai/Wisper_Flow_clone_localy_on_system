@@ -286,6 +286,16 @@ pub fn is_valid(theme: &Theme) -> bool {
 
 /// Every colour a window needs for `theme`. Anything unknown or malformed gives Cream.
 pub fn tokens(theme: &Theme) -> Tokens {
+    let mut palette = colors(theme);
+    let finish = match theme {
+        Theme::Preset { id } if matches!(id.as_str(), "liquid_glass" | "glassmorphism" | "minimalism") => id.as_str(),
+        _ => "flat",
+    };
+    palette.0.push(("--finish", finish.to_string()));
+    palette
+}
+
+fn colors(theme: &Theme) -> Tokens {
     if !is_valid(theme) {
         return cream();
     }
@@ -357,6 +367,18 @@ mod tests {
             ("--danger", "#b3261e"),
         ] {
             assert_eq!(t.get(name), Some(value), "{name}");
+        }
+    }
+
+    #[test]
+    fn localwhisper_themes_are_distinct_and_persistable() {
+        let list = presets();
+        let ids: std::collections::HashSet<_> = list.iter().map(|p| p.id).collect();
+        assert_eq!(ids.len(), 39);
+        for id in ["minimalism", "liquid_glass", "glassmorphism"] {
+            let selected = Theme::Preset { id: id.into() };
+            assert_eq!(tokens(&selected).get("--finish"), Some(id));
+            assert_eq!(serde_json::from_str::<Theme>(&serde_json::to_string(&selected).unwrap()).unwrap(), selected);
         }
     }
 

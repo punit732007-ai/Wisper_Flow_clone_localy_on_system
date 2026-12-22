@@ -80,8 +80,7 @@ export function Style() {
       <header className="page-head">
         <h1>Style</h1>
         <p className="lead">
-          Pick how your words look in each kind of app. LocalWhisper only changes capitals and end punctuation, never what you
-          said.
+          Choose capitalization and punctuation for each kind of app. Your wording stays the same.
         </p>
       </header>
 

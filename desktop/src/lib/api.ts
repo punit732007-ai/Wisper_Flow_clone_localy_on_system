@@ -135,7 +135,7 @@ export function onDictation(handler: (entry: HistoryEntry) => void): Promise<Unl
 
 export interface Settings {
   save_audio: boolean;
-  /** Watch pasted text for a retyped word and offer to add it. On by default. */
+  /** Watch pasted text for a retyped word and offer to add it. Off by default. */
   learn_corrections: boolean;
   /** null: the Windows default microphone. An endpoint ID. */
   mic_device: string | null;
@@ -167,7 +167,7 @@ export const trayNotice = {
   close: () => invoke<void>("tray_notice_close"),
 };
 
-/** Start with Windows. On by default. Each call returns whether it's on now. */
+/** Start with Windows. Off by default. Each call returns whether it's on now. */
 export const autostart = {
   get: () => invoke<boolean>("autostart_get"),
   set: (on: boolean) => invoke<boolean>("autostart_set", { on }),
@@ -263,7 +263,12 @@ export type SpeechModelState =
   | { kind: "ready" }
   | { kind: "error"; message: string };
 
+export function onEngineReady(handler: () => void): Promise<UnlistenFn> {
+  return listen("localwhisper://ready", handler);
+}
+
 export const speechModel = {
+  ready: () => invoke<boolean>("shortcuts_ready"),
   status: () => invoke<SpeechModelState>("speech_model_status"),
   retry: () => invoke<SpeechModelState>("speech_model_download"),
 };
@@ -319,7 +324,7 @@ export interface CopyCardData {
   id: number;
   text: string;
   /** no_text_field: nothing was pasted. on_clipboard: it's already on the clipboard. */
-  reason: "no_text_field" | "on_clipboard" | "clipboard_changed";
+  reason: "no_text_field" | "on_clipboard" | "clipboard_changed" | "clipboard_unavailable";
 }
 
 export const copyCards = {
@@ -381,3 +386,7 @@ export const updates = {
   install: (version: string) => invoke<void>("update_install", { version }),
   openNotes: (url: string) => invoke<void>("update_open_notes", { url }),
 };
+
+export function onRecordingState(handler: (s: string) => void): Promise<UnlistenFn> {
+  return listen<string>("localwhisper://state", (e) => handler(e.payload));
+}

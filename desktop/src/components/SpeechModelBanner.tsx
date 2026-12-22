@@ -1,70 +1,79 @@
 import { useEffect, useState } from "react";
-import { onSpeechModel, speechModel, type SpeechModelState } from "../lib/api";
+import { onEngineReady, onSpeechModel, speechModel, type SpeechModelState } from "../lib/api";
+import { Formatting } from "./Formatting";
 
-const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
+const mb = (bytes: number) => Math.round(bytes / 1_000_000) + " MB";
 
-/** First run: shows the speech model download, and a Retry button if it fails. Hidden once ready. */
-export function SpeechModelBanner() {
+export function SpeechModelBanner({ home, settings, blocked }: {
+  home: boolean; settings: boolean; blocked: boolean;
+}) {
   const [state, setState] = useState<SpeechModelState | null>(null);
+  const [ready, setReady] = useState(false);
+  const [setup, setSetup] = useState(false);
+  const [error, setError] = useState("");
 
-  // Events are the source of truth. The status snapshot is read only after the listener is in
-  // place, and used only if no event has arrived since (an event is always newer).
   useEffect(() => {
-    let heard = false;
     let live = true;
+    let heard = false;
+    function receive(s: SpeechModelState) {
+      if (!live) return;
+      setState(s);
+      if (s.kind !== "ready") setSetup(true);
+    }
     const off = onSpeechModel((s) => {
       heard = true;
-      setState(s);
+      receive(s);
     });
-    off
-      .then(() => speechModel.status())
-      .then((s) => {
-        if (live && !heard) setState(s);
-      })
-      .catch(() => {});
+    const offReady = onEngineReady(() => live && setReady(true));
+    // Listen first so a stale status can't overwrite newer progress.
+    Promise.all([off, offReady]).then(async () => {
+      const s = await speechModel.status();
+      if (!heard) receive(s);
+      if (await speechModel.ready() && live) setReady(true);
+    }).catch((e) => live && setError(String(e)));
     return () => {
       live = false;
-      off.then((f) => f());
+      for (const end of [off, offReady]) end.then((f) => f()).catch(() => {});
     };
   }, []);
 
-  // "missing" only lasts until the download starts (or the CPU check reports why it never will).
-  if (!state || state.kind === "ready" || state.kind === "missing") return null;
-
-  if (state.kind === "error") {
-    return (
-      <div className="speech-model" role="alert">
-        <strong>Couldn't download the speech model.</strong>
-        <span className="speech-model-detail">
-          LocalWhisper needs it to dictate. Check your internet connection and try again. ({state.message})
-        </span>
-        <div className="speech-model-row">
-          <button
-            type="button"
-            className="btn-honey"
-            // The reply is a snapshot that can be older than the events the retry emits (a fast
-            // failure), so the banner follows the events only.
-            onClick={() => speechModel.retry().catch(() => {})}
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const done = state.kind === "downloading" ? state.done : 0;
-  const total = state.kind === "downloading" ? state.total : 0;
+  if (blocked) return null;
+  if (error) return <p className="form-error" role="alert">{error}</p>;
+  if (!state || (ready && !(setup && home) && !settings)) return null;
+  const downloading = state.kind === "downloading";
+  const failed = state.kind === "error";
+  const firstRun = setup && home;
   return (
-    <div className="speech-model" aria-live="polite">
-      <strong>Getting LocalWhisper ready</strong>
-      <span className="speech-model-detail">
-        Downloading the speech model, once. Dictation starts as soon as it's done.
-      </span>
-      <div className="speech-model-row">
-        <progress className="formatting-progress" value={done} max={Math.max(1, total)} />
-        <span className="setting-help">{total > 0 ? `${mb(done)} of ${mb(total)}` : "Starting…"}</span>
+    <section className="speech-model" aria-label="Speech models">
+      {firstRun && <h2>Set up offline dictation</h2>}
+      <div className="model-line">
+        <strong>Parakeet TDT 0.6B v2</strong>
+        <span className="model-status" role="status">
+          {ready ? "Ready" : failed ? "Download interrupted" : downloading ? "Downloading" : "Starting…"}
+        </span>
       </div>
-    </div>
+      <span className="speech-model-detail">English dictation · 539 MB · Runs on this PC</span>
+      {downloading && (
+        <div className="speech-model-row">
+          <progress aria-label="Speech model download" value={state.done} max={Math.max(1, state.total)} />
+          <span>{mb(state.done)} / {mb(state.total)}</span>
+        </div>
+      )}
+      {failed && (
+        <div role="alert">
+          <p className="form-error">{state.message}</p>
+          <button className="btn-honey" onClick={() =>
+            speechModel.retry().catch((e) => setError(String(e)))
+          }>Retry download</button>
+        </div>
+      )}
+      {firstRun && (
+        <>
+          <Formatting compact />
+          <p className="setting-help">Models download once from Utter’s GitHub releases.</p>
+          {ready && <div><button className="btn-honey" onClick={() => setSetup(false)}>Done</button></div>}
+        </>
+      )}
+    </section>
   );
 }

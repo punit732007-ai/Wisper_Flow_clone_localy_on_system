@@ -7,7 +7,7 @@ const HELP: Record<ShortcutId, string> = {
   paste_last: "Paste your last dictation again.",
 };
 
-function Keys({ keys }: { keys: string[] }) {
+export function Keys({ keys }: { keys: string[] }) {
   return (
     <span className="keys">
       {keys.map((k, i) => (

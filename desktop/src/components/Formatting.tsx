@@ -4,7 +4,7 @@ import { formatting, onFormattingStatus, type FormattingStatus } from "../lib/ap
 const mb = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
 
 /** Settings > Formatting: smart formatting (the optional cleanup model). */
-export function Formatting() {
+export function Formatting({ compact = false }: { compact?: boolean }) {
   const [status, setStatus] = useState<FormattingStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,19 +31,19 @@ export function Formatting() {
 
   return (
     <>
-      <h2 className="settings-section">Formatting</h2>
+      {!compact && <h2 className="settings-section">Smart formatting</h2>}
       <div className="setting">
         <div>
-          <label htmlFor="smart-formatting" className="setting-name">
-            Smart formatting
+          <label htmlFor={compact ? "setup-formatting" : "smart-formatting"} className="setting-name">
+            Qwen3 0.6B · Utter Cleanup v2
           </label>
           <p className="setting-help">
-            Adds quotes, numbered lists and self-corrections, e.g. It contains "is" and "is not". Runs on this PC;
-            uses about 600 MB of memory while on. Turning it on downloads its model once ({mb(status.size_bytes)}).
+            Optional · {mb(status.size_bytes)}. Turn on smart formatting for lists, quotes and spoken corrections.
+            {!compact && " Uses about 600 MB of memory while active."}
           </p>
         </div>
         <button
-          id="smart-formatting"
+          id={compact ? "setup-formatting" : "smart-formatting"}
           role="switch"
           aria-checked={status.enabled}
           className="switch"
@@ -65,7 +65,7 @@ export function Formatting() {
         </p>
       )}
       <div className="formatting-model" aria-live="polite">
-        {m.kind === "missing" &&
+        {!compact && m.kind === "missing" &&
           (status.published ? (
             <button type="button" className="btn-honey" onClick={() => run(formatting.download())}>
               Download ({mb(status.size_bytes)})
@@ -116,7 +116,7 @@ export function Formatting() {
           </>
         )}
       </div>
-      <p className="setting-help formatting-credits">Uses Qwen3-0.6B (Apache-2.0) and llama.cpp (MIT).</p>
+      {!compact && <p className="setting-help formatting-credits">Qwen3-0.6B (Apache-2.0) · llama.cpp (MIT)</p>}
       {error && (
         <p className="form-error" role="alert">
           {error}

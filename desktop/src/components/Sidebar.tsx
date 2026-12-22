@@ -65,7 +65,7 @@ export function Sidebar({ page, onNavigate }: { page: PageId; onNavigate: (p: Pa
           </li>
         ))}
       </ul>
-      <p className="sidebar-foot">Runs on this PC. Nothing is uploaded.</p>
+      <p className="sidebar-foot">Your voice stays on this PC.</p>
     </nav>
   );
 }

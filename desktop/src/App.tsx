@@ -10,7 +10,7 @@ import { Style } from "./pages/Style";
 import { SpeechModelBanner } from "./components/SpeechModelBanner";
 import { TestingDialog } from "./components/TestingDialog";
 import { TitleBar } from "./components/TitleBar";
-import { appErrors, onAppError, type AppError, type HistoryEntry } from "./lib/api";
+import { appErrors, onAppError, onRecordingState, type AppError, type HistoryEntry } from "./lib/api";
 
 const ERROR_HEADLINE: Record<AppError["kind"], string> = {
   dictation: "Dictation isn't available.",
@@ -20,15 +20,20 @@ const ERROR_HEADLINE: Record<AppError["kind"], string> = {
 export default function App() {
   const [page, setPage] = useState<PageId>("home");
   const [appError, setAppError] = useState<AppError | null>(null);
+  const [micError, setMicError] = useState(false);
   const [testing, setTesting] = useState<{ entry: HistoryEntry; update: (e: HistoryEntry) => void } | null>(null);
 
   useEffect(() => {
     const off = onAppError(setAppError);
+    const mic = onRecordingState((s) => {
+      if (s === "mic_error" || s === "recording") setMicError(s === "mic_error");
+    });
     appErrors()
       .then((errors) => errors.length > 0 && setAppError(errors[errors.length - 1]))
       .catch(() => {});
     return () => {
       off.then((f) => f());
+      mic.then((f) => f());
     };
   }, []);
 
@@ -38,7 +43,14 @@ export default function App() {
       <main className="main">
         <TitleBar />
         <div className="main-body">
-          <SpeechModelBanner />
+          <SpeechModelBanner home={page === "home"} settings={page === "settings"} blocked={appError?.kind === "dictation"} />
+          {micError && (
+            <div className="app-error" role="alert">
+              <strong>Couldn’t start the microphone.</strong>
+              <span>Check Windows microphone permissions and the device in Settings.</span>
+              <button onClick={() => setMicError(false)}>Dismiss</button>
+            </div>
+          )}
           {appError && (
             <div className="app-error" role="alert">
               <strong>{ERROR_HEADLINE[appError.kind]}</strong>

@@ -39,9 +39,9 @@ impl Store {
         self.set_setting(SAVE_AUDIO, if on { "1" } else { "0" })
     }
 
-    /// Watch pasted text for corrections? On unless the user turned it off.
+    /// Watch pasted text for corrections? Only when the user opts in.
     pub fn learn_corrections(&self) -> anyhow::Result<bool> {
-        Ok(self.setting(LEARN_CORRECTIONS)?.as_deref() != Some("0"))
+        Ok(self.setting(LEARN_CORRECTIONS)?.as_deref() == Some("1"))
     }
 
     pub fn set_learn_corrections(&self, on: bool) -> anyhow::Result<()> {
@@ -166,9 +166,9 @@ mod tests {
     use crate::store::Store;
 
     #[test]
-    fn learn_corrections_defaults_on_and_roundtrips() {
+    fn learn_corrections_defaults_off_and_roundtrips() {
         let s = Store::open_in_memory().unwrap();
-        assert!(s.learn_corrections().unwrap());
+        assert!(!s.learn_corrections().unwrap());
         s.set_learn_corrections(false).unwrap();
         assert!(!s.learn_corrections().unwrap());
         s.set_learn_corrections(true).unwrap();

@@ -1,4 +1,4 @@
-//! The speech recognition model: downloaded from LocalWhisper's own GitHub release the first time LocalWhisper
+//! The speech recognition model: downloaded from Stroiko's GitHub release the first time LocalWhisper
 //! runs, then checked by size at every start (its checksum was checked when it downloaded).
 
 use std::path::PathBuf;
